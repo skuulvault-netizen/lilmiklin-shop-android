@@ -180,7 +180,7 @@ class ShopDashboardPage extends StatelessWidget {
               ),
             ),
             Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF176B57)), title: const Text('Products & inventory'), subtitle: const Text('Manage products and stock'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductsPage())))),
-            const _ModuleTile(Icons.point_of_sale, 'Sales & cash counter', 'Sales, cash totals and denomination counts'),
+            Card(child: ListTile(leading: const Icon(Icons.point_of_sale, color: Color(0xFF176B57)), title: const Text('Sales & cash counter'), subtitle: const Text('Record sales and count Ghana cedi cash'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesPage())))),
             const _ModuleTile(Icons.qr_code_scanner, 'Scanner', 'Barcode and QR workflows'),
             const _ModuleTile(Icons.people_outline, 'Staff', 'Staff accounts and permissions'),
             const _ModuleTile(Icons.bar_chart, 'Reports', 'Sales and stock reports'),
@@ -209,6 +209,198 @@ class _ModuleTile extends StatelessWidget {
       );
 }
 
+
+
+class SalesPage extends StatefulWidget {
+  const SalesPage({super.key});
+  @override
+  State<SalesPage> createState() => _SalesPageState();
+}
+
+class _SalesPageState extends State<SalesPage> {
+  late Future<List<Map<String, dynamic>>> salesFuture;
+  @override
+  void initState() { super.initState(); loadSales(); }
+  void loadSales() {
+    salesFuture = supabase.from('sales').select().order('created_at', ascending: false);
+  }
+  Future<void> refreshSales() async { setState(loadSales); await salesFuture; }
+  Future<void> recordSale() async {
+    final saved = await showDialog<bool>(context: context, builder: (_) => const SaleDialog());
+    if (saved == true && mounted) {
+      setState(loadSales);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sale recorded successfully')));
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Sales & cash counter')),
+    floatingActionButton: FloatingActionButton.extended(onPressed: recordSale, icon: const Icon(Icons.add), label: const Text('Record sale')),
+    body: Column(children: [
+      Padding(padding: const EdgeInsets.all(12), child: SizedBox(width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoneyCounterPage())),
+          icon: const Icon(Icons.calculate), label: const Text('Open Ghana cedi money counter'),
+        ),
+      )),
+      Expanded(child: RefreshIndicator(
+        onRefresh: refreshSales,
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: salesFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+            if (snapshot.hasError) return ListView(children: [
+              const SizedBox(height: 80), const Center(child: Text('Could not load sales')),
+              Padding(padding: const EdgeInsets.all(16), child: Text(snapshot.error.toString())),
+              Center(child: TextButton(onPressed: () => setState(loadSales), child: const Text('Retry'))),
+            ]);
+            final rows = snapshot.data ?? [];
+            if (rows.isEmpty) return ListView(children: const [
+              SizedBox(height: 100), Icon(Icons.point_of_sale, size: 52, color: Colors.black38),
+              Center(child: Text('No sales recorded yet')),
+            ]);
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+              itemCount: rows.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 4),
+              itemBuilder: (context, i) {
+                final s = rows[i];
+                final amount = (s['total'] as num?)?.toDouble() ?? 0;
+                return Card(child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.receipt)),
+                  title: Text(s['sale_number']?.toString() ?? 'Sale'),
+                  subtitle: Text((s['payment_method'] ?? 'cash').toString() + ' • ' + (s['payment_status'] ?? '').toString()),
+                  trailing: Text('GH₵ ' + amount.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold)),
+                ));
+              },
+            );
+          },
+        ),
+      )),
+    ]),
+  );
+}
+
+class SaleDialog extends StatefulWidget {
+  const SaleDialog({super.key});
+  @override
+  State<SaleDialog> createState() => _SaleDialogState();
+}
+
+class _SaleDialogState extends State<SaleDialog> {
+  final formKey = GlobalKey<FormState>();
+  final item = TextEditingController();
+  final qty = TextEditingController(text: '1');
+  final price = TextEditingController();
+  final discount = TextEditingController(text: '0');
+  final received = TextEditingController();
+  final notes = TextEditingController();
+  String method = 'cash';
+  bool saving = false;
+  String? error;
+  double get subtotal => (double.tryParse(qty.text) ?? 0) * (double.tryParse(price.text) ?? 0);
+  double get total => (subtotal - (double.tryParse(discount.text) ?? 0)).clamp(0, double.infinity).toDouble();
+  double get change => ((double.tryParse(received.text) ?? 0) - total).clamp(0, double.infinity).toDouble();
+  @override
+  void dispose() { item.dispose(); qty.dispose(); price.dispose(); discount.dispose(); received.dispose(); notes.dispose(); super.dispose(); }
+  Widget field(TextEditingController c, String label, {TextInputType type = TextInputType.text, String? Function(String?)? validator}) =>
+    Padding(padding: const EdgeInsets.only(bottom: 10), child: TextFormField(
+      controller: c, keyboardType: type, onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()), validator: validator,
+    ));
+  Future<void> save() async {
+    if (!formKey.currentState!.validate()) return;
+    if (method == 'cash' && (double.tryParse(received.text) ?? 0) < total) {
+      setState(() => error = 'Amount received must cover the sale total.');
+      return;
+    }
+    setState(() { saving = true; error = null; });
+    try {
+      await supabase.from('sales').insert({
+        'items': [{'name': item.text.trim(), 'quantity': double.parse(qty.text), 'unit_price': double.parse(price.text), 'line_total': subtotal}],
+        'subtotal': subtotal,
+        'discount': double.parse(discount.text),
+        'total': total,
+        'payment_method': method,
+        'amount_received': double.tryParse(received.text) ?? total,
+        'change_given': method == 'cash' ? change : 0,
+        'payment_status': 'paid',
+        'cashier_id': supabase.auth.currentUser!.id,
+        'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) { setState(() { error = e.toString(); saving = false; }); }
+  }
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Record sale'),
+    content: SizedBox(width: 420, child: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      field(item, 'Item description', validator: (v) => v == null || v.trim().isEmpty ? 'Enter item' : null),
+      field(qty, 'Quantity', type: const TextInputType.numberWithOptions(decimal: true), validator: (v) => (double.tryParse(v ?? '') ?? 0) <= 0 ? 'Enter quantity above zero' : null),
+      field(price, 'Unit price (GH₵)', type: const TextInputType.numberWithOptions(decimal: true), validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0 ? 'Enter valid price' : null),
+      field(discount, 'Discount (GH₵)', type: const TextInputType.numberWithOptions(decimal: true), validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0 ? 'Enter valid discount' : null),
+      DropdownButtonFormField<String>(
+        value: method, decoration: const InputDecoration(labelText: 'Payment method', border: OutlineInputBorder()),
+        items: const [
+          DropdownMenuItem(value: 'cash', child: Text('Cash')),
+          DropdownMenuItem(value: 'mtn_momo', child: Text('MTN MoMo')),
+          DropdownMenuItem(value: 'telecel_cash', child: Text('Telecel Cash')),
+          DropdownMenuItem(value: 'at_money', child: Text('AT Money')),
+          DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer')),
+          DropdownMenuItem(value: 'other', child: Text('Other')),
+        ], onChanged: (v) => setState(() => method = v ?? 'cash'),
+      ),
+      const SizedBox(height: 10),
+      if (method == 'cash') field(received, 'Cash received (GH₵)', type: const TextInputType.numberWithOptions(decimal: true), validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0 ? 'Enter amount received' : null),
+      field(notes, 'Notes (optional)'),
+      Align(alignment: Alignment.centerRight, child: Text('Total: GH₵ ' + total.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold))),
+      if (method == 'cash') Align(alignment: Alignment.centerRight, child: Text('Change: GH₵ ' + change.toStringAsFixed(2))),
+      if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+    ])))),
+    actions: [
+      TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save sale')),
+    ],
+  );
+}
+
+class MoneyCounterPage extends StatefulWidget {
+  const MoneyCounterPage({super.key});
+  @override
+  State<MoneyCounterPage> createState() => _MoneyCounterPageState();
+}
+
+class _MoneyCounterPageState extends State<MoneyCounterPage> {
+  static const denominations = <double>[200, 100, 50, 20, 10, 5, 2, 1, 1.0, 0.50, 0.20, 0.10, 0.05, 0.01];
+  static const labels = <String>['GH₵200 notes','GH₵100 notes','GH₵50 notes','GH₵20 notes','GH₵10 notes','GH₵5 notes','GH₵2 notes','GH₵1 notes','GH₵1 coins','50 pesewas','20 pesewas','10 pesewas','5 pesewas','1 pesewa'];
+  late final List<TextEditingController> counts;
+  @override
+  void initState() { super.initState(); counts = List.generate(denominations.length, (_) => TextEditingController(text: '0')); }
+  @override
+  void dispose() { for (final c in counts) { c.dispose(); } super.dispose(); }
+  double get total {
+    double sum = 0;
+    for (var i = 0; i < denominations.length; i++) { sum += denominations[i] * (int.tryParse(counts[i].text) ?? 0); }
+    return sum;
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Ghana cedi money counter'), actions: [IconButton(onPressed: () => setState(() { for (final c in counts) { c.text = '0'; } }), icon: const Icon(Icons.refresh))]),
+    body: Column(children: [
+      Expanded(child: ListView.builder(
+        padding: const EdgeInsets.all(12), itemCount: denominations.length,
+        itemBuilder: (context, i) => Card(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), child: Row(children: [
+          Expanded(child: Text(labels[i])),
+          SizedBox(width: 90, child: TextField(controller: counts[i], keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Count', border: OutlineInputBorder()))),
+          const SizedBox(width: 10),
+          SizedBox(width: 75, child: Text('GH₵ ' + (denominations[i] * (int.tryParse(counts[i].text) ?? 0)).toStringAsFixed(2))),
+        ]))),
+      )),
+      Container(width: double.infinity, padding: const EdgeInsets.all(18), color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: Text('Total cash: GH₵ ' + total.toStringAsFixed(2), textAlign: TextAlign.center, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold))),
+    ]),
+  );
+}
 
 class ProductsPage extends StatefulWidget {
   const ProductsPage({super.key});
