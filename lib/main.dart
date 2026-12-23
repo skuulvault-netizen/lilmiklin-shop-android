@@ -182,11 +182,10 @@ class ShopDashboardPage extends StatelessWidget {
             Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF176B57)), title: const Text('Products & inventory'), subtitle: const Text('Manage products and stock'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.point_of_sale, color: Color(0xFF176B57)), title: const Text('Sales & cash counter'), subtitle: const Text('Record sales and count Ghana cedi cash'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesPage())))),
             const _ModuleTile(Icons.qr_code_scanner, 'Scanner', 'Barcode and QR workflows'),
-            const _ModuleTile(Icons.people_outline, 'Staff', 'Staff accounts and permissions'),
-            const _ModuleTile(Icons.bar_chart, 'Reports', 'Sales and stock reports'),
+            Card(child: ListTile(leading: const Icon(Icons.people_outline, color: Color(0xFF176B57)), title: const Text('Staff'), subtitle: const Text('Manage staff access and roles'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
-            const Text('Orders is the first connected module. Other modules will be connected next.',
-                style: TextStyle(fontSize: 12, color: Colors.black54)),
+            const Text('Use Staff to link existing Supabase Auth accounts to the shop.', style: TextStyle(fontSize: 12, color: Colors.black54)),
           ],
         ),
       );
@@ -886,4 +885,154 @@ class _CreateOrderDialogState extends State<CreateOrderDialog> {
           FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save order')),
         ],
       );
+}
+
+
+class StaffPage extends StatefulWidget {
+  const StaffPage({super.key});
+  @override
+  State<StaffPage> createState() => _StaffPageState();
+}
+
+class _StaffPageState extends State<StaffPage> {
+  late Future<List<Map<String, dynamic>>> staffFuture;
+  bool owner = false;
+  @override
+  void initState() { super.initState(); load(); }
+  void load() {
+    staffFuture = supabase.from('staff').select().order('name');
+    supabase.rpc('is_owner').then((v) { if (mounted) setState(() => owner = v == true); }).catchError((_) {});
+  }
+  Future<void> refresh() async { setState(load); await staffFuture; }
+  Future<void> addStaff() async {
+    final id = TextEditingController();
+    final name = TextEditingController();
+    bool isOwner = false;
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+      title: const Text('Link staff account'),
+      content: Form(key: form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(controller: id, decoration: const InputDecoration(labelText: 'Supabase Auth user UUID'), validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter user UUID' : null),
+        TextFormField(controller: name, decoration: const InputDecoration(labelText: 'Staff name'), validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter name' : null),
+        SwitchListTile(title: const Text('Owner access'), value: isOwner, onChanged: (v) => setDialog(() => isOwner = v)),
+        const Text('Create the login account first in Supabase Authentication. Never enter a service-role key in this app.', style: TextStyle(fontSize: 12)),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(ctx, true); }, child: const Text('Add staff')),
+      ],
+    )));
+    if (ok != true) { id.dispose(); name.dispose(); return; }
+    try {
+      await supabase.from('staff').insert({'user_id': id.text.trim(), 'name': name.text.trim(), 'is_owner': isOwner, 'active': true});
+      if (mounted) { setState(load); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Staff account linked'))); }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not add staff: ' + e.toString())));
+    } finally { id.dispose(); name.dispose(); }
+  }
+  Future<void> changeActive(Map<String, dynamic> person, bool active) async {
+    try {
+      await supabase.from('staff').update({'active': active}).eq('user_id', person['user_id']);
+      if (mounted) setState(load);
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+  }
+  Future<void> changeRole(Map<String, dynamic> person, bool value) async {
+    try {
+      await supabase.from('staff').update({'is_owner': value}).eq('user_id', person['user_id']);
+      if (mounted) setState(load);
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Staff management')),
+    floatingActionButton: owner ? FloatingActionButton.extended(onPressed: addStaff, icon: const Icon(Icons.person_add), label: const Text('Link staff')) : null,
+    body: RefreshIndicator(onRefresh: refresh, child: FutureBuilder<List<Map<String, dynamic>>>(
+      future: staffFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) return ListView(children: [const SizedBox(height: 80), const Center(child: Text('Could not load staff')), Padding(padding: const EdgeInsets.all(16), child: Text(snapshot.error.toString()))]);
+        final rows = snapshot.data ?? [];
+        if (rows.isEmpty) return ListView(children: const [SizedBox(height: 100), Center(child: Text('No staff records found'))]);
+        return ListView.builder(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), itemCount: rows.length, itemBuilder: (ctx, i) {
+          final p = rows[i];
+          final active = p['active'] == true;
+          final isOwner = p['is_owner'] == true;
+          return Card(child: ListTile(
+            leading: CircleAvatar(child: Icon(isOwner ? Icons.admin_panel_settings : Icons.person)),
+            title: Text(p['name']?.toString() ?? 'Staff'),
+            subtitle: Text((isOwner ? 'Owner' : 'Staff') + ' • ' + (active ? 'Active' : 'Inactive') + '\n' + (p['user_id']?.toString() ?? '')),
+            isThreeLine: true,
+            trailing: owner ? PopupMenuButton<String>(onSelected: (v) {
+              if (v == 'toggle') changeActive(p, !active);
+              if (v == 'role') changeRole(p, !isOwner);
+            }, itemBuilder: (_) => [
+              PopupMenuItem(value: 'toggle', child: Text(active ? 'Deactivate' : 'Activate')),
+              PopupMenuItem(value: 'role', child: Text(isOwner ? 'Remove owner access' : 'Make owner')),
+            ]) : Icon(active ? Icons.check_circle : Icons.block, color: active ? Colors.green : Colors.grey),
+          ));
+        });
+      },
+    )),
+  );
+}
+
+class ReportsPage extends StatefulWidget {
+  const ReportsPage({super.key});
+  @override
+  State<ReportsPage> createState() => _ReportsPageState();
+}
+
+class _ReportsPageState extends State<ReportsPage> {
+  late Future<Map<String, dynamic>> reportFuture;
+  @override
+  void initState() { super.initState(); load(); }
+  void load() {
+    reportFuture = Future.wait([
+      supabase.from('sales').select('total,payment_status,created_at'),
+      supabase.from('orders').select('total,payment_status,order_status,created_at'),
+      supabase.from('products').select('name,stock_quantity,low_stock_threshold,is_active'),
+    ]).then((data) => {'sales': data[0], 'orders': data[1], 'products': data[2]});
+  }
+  Future<void> refresh() async { setState(load); await reportFuture; }
+  Widget metric(String title, String value, IconData icon) => Card(child: ListTile(leading: Icon(icon, color: const Color(0xFF176B57), size: 30), title: Text(title), trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))));
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Shop reports')),
+    body: RefreshIndicator(onRefresh: refresh, child: FutureBuilder<Map<String, dynamic>>(
+      future: reportFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) return ListView(children: [const SizedBox(height: 80), const Center(child: Text('Could not load reports')), Padding(padding: const EdgeInsets.all(16), child: Text(snapshot.error.toString())), Center(child: TextButton(onPressed: () => setState(load), child: const Text('Retry')))]);
+        final sales = List<Map<String, dynamic>>.from(snapshot.data!['sales'] as List);
+        final orders = List<Map<String, dynamic>>.from(snapshot.data!['orders'] as List);
+        final products = List<Map<String, dynamic>>.from(snapshot.data!['products'] as List);
+        final paidSales = sales.where((s) => s['payment_status'] == 'paid').toList();
+        final revenue = paidSales.fold<double>(0, (sum, s) => sum + ((s['total'] as num?)?.toDouble() ?? 0));
+        final pendingOrders = orders.where((o) => o['order_status'] == 'pending').length;
+        final lowStock = products.where((p) => p['is_active'] == true && ((p['stock_quantity'] as num?)?.toDouble() ?? 0) <= ((p['low_stock_threshold'] as num?)?.toDouble() ?? 5)).length;
+        final now = DateTime.now();
+        final monthSales = paidSales.where((s) {
+          final d = DateTime.tryParse(s['created_at']?.toString() ?? '');
+          return d != null && d.year == now.year && d.month == now.month;
+        }).toList();
+        final monthRevenue = monthSales.fold<double>(0, (sum, s) => sum + ((s['total'] as num?)?.toDouble() ?? 0));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('Sales overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          metric('All-time paid sales', 'GH₵ ' + revenue.toStringAsFixed(2), Icons.payments),
+          metric('This month', 'GH₵ ' + monthRevenue.toStringAsFixed(2), Icons.calendar_month),
+          metric('Recorded sales', sales.length.toString(), Icons.point_of_sale),
+          const SizedBox(height: 12),
+          const Text('Orders overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          metric('Total orders', orders.length.toString(), Icons.receipt_long),
+          metric('Pending orders', pendingOrders.toString(), Icons.pending_actions),
+          const SizedBox(height: 12),
+          const Text('Inventory overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          metric('Active products', products.where((p) => p['is_active'] == true).length.toString(), Icons.inventory_2),
+          metric('Low-stock products', lowStock.toString(), Icons.warning_amber),
+          const SizedBox(height: 8),
+          const Text('Revenue includes sales marked paid. Reports use all records currently visible to your staff account.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+        ]);
+      },
+    )),
+  );
 }
