@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -181,7 +182,7 @@ class ShopDashboardPage extends StatelessWidget {
             ),
             Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF176B57)), title: const Text('Products & inventory'), subtitle: const Text('Manage products and stock'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.point_of_sale, color: Color(0xFF176B57)), title: const Text('Sales & cash counter'), subtitle: const Text('Record sales and count Ghana cedi cash'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesPage())))),
-            const _ModuleTile(Icons.qr_code_scanner, 'Scanner', 'Barcode and QR workflows'),
+            Card(child: ListTile(leading: const Icon(Icons.qr_code_scanner, color: Color(0xFF176B57)), title: const Text('Scanner'), subtitle: const Text('Scan product barcodes and QR codes'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScannerPage())))),
             Card(child: ListTile(leading: const Icon(Icons.people_outline, color: Color(0xFF176B57)), title: const Text('Staff'), subtitle: const Text('Manage staff access and roles'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffPage())))),
             Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
@@ -1034,5 +1035,75 @@ class _ReportsPageState extends State<ReportsPage> {
         ]);
       },
     )),
+  );
+}
+
+
+class ScannerPage extends StatefulWidget {
+  const ScannerPage({super.key});
+  @override
+  State<ScannerPage> createState() => _ScannerPageState();
+}
+
+class _ScannerPageState extends State<ScannerPage> {
+  String? scannedValue;
+  String? scannedFormat;
+  bool detected = false;
+
+  void handleDetection(BarcodeCapture capture) {
+    if (detected || capture.barcodes.isEmpty) return;
+    final barcode = capture.barcodes.first;
+    final value = barcode.rawValue;
+    if (value == null || value.isEmpty) return;
+    setState(() {
+      detected = true;
+      scannedValue = value;
+      scannedFormat = barcode.format.name.toUpperCase();
+    });
+  }
+
+  void scanAgain() {
+    setState(() {
+      detected = false;
+      scannedValue = null;
+      scannedFormat = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Barcode & QR scanner')),
+    body: Column(children: [
+      Expanded(
+        flex: 5,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: MobileScanner(onDetect: handleDetection),
+        ),
+      ),
+      Expanded(
+        flex: 3,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Center(
+            child: scannedValue == null
+              ? const Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.center_focus_strong, size: 42, color: Color(0xFF176B57)),
+                  SizedBox(height: 10),
+                  Text('Point the camera at a barcode or QR code.', textAlign: TextAlign.center),
+                ])
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.check_circle, color: Colors.green, size: 36),
+                  const SizedBox(height: 8),
+                  Text('Scanned $scannedFormat', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  SelectableText(scannedValue!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(onPressed: scanAgain, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan another')),
+                ]),
+          ),
+        ),
+      ),
+    ]),
   );
 }
