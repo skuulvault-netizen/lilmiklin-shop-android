@@ -171,6 +171,7 @@ class ShopDashboardPage extends StatelessWidget {
             const SizedBox(height: 6),
             const Text('Owner and staff workspace'),
             const SizedBox(height: 20),
+            Card(child: ListTile(leading: const Icon(Icons.contacts_outlined, color: Color(0xFF176B57)), title: const Text('Customers'), subtitle: const Text('Customer contacts and order history'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersPage())))),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.receipt_long, color: Color(0xFF176B57)),
@@ -1105,5 +1106,142 @@ class _ScannerPageState extends State<ScannerPage> {
         ),
       ),
     ]),
+  );
+}
+
+
+class CustomersPage extends StatefulWidget {
+  const CustomersPage({super.key});
+  @override
+  State<CustomersPage> createState() => _CustomersPageState();
+}
+
+class _CustomersPageState extends State<CustomersPage> {
+  late Future<List<Map<String, dynamic>>> customersFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    loadCustomers();
+  }
+
+  void loadCustomers() {
+    customersFuture = supabase
+      .from('orders')
+      .select('customer_name,customer_phone,customer_address,order_number,total,order_status,created_at')
+      .order('created_at', ascending: false)
+      .then((orders) {
+        final grouped = <String, List<Map<String, dynamic>>>{};
+        for (final order in orders) {
+          final phone = (order['customer_phone'] ?? '').toString();
+          if (phone.isEmpty) continue;
+          grouped.putIfAbsent(phone, () => []).add(Map<String, dynamic>.from(order));
+        }
+        return grouped.entries.map((entry) {
+          final latest = entry.value.first;
+          return <String, dynamic>{
+            'phone': entry.key,
+            'name': latest['customer_name'] ?? 'Customer',
+            'address': latest['customer_address'],
+            'orders': entry.value,
+          };
+        }).toList();
+      });
+  }
+
+  Future<void> refreshCustomers() async {
+    setState(loadCustomers);
+    await customersFuture;
+  }
+
+  void showHistory(Map<String, dynamic> customer) {
+    final orders = List<Map<String, dynamic>>.from(customer['orders'] as List);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(customer['name'].toString()),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText('Phone: \${customer['phone']}'),
+              if ((customer['address'] ?? '').toString().isNotEmpty)
+                Text('Address: \${customer['address']}'),
+              const Divider(),
+              Text('Order history (\${orders.length})',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: orders.length,
+                  itemBuilder: (_, i) {
+                    final order = orders[i];
+                    final amount = (order['total'] as num?)?.toDouble() ?? 0;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(order['order_number']?.toString() ?? 'Order'),
+                      subtitle: Text('\${order['order_status']} • \${order['created_at']}'),
+                      trailing: Text('GH₵ \${amount.toStringAsFixed(2)}'),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Customers')),
+    body: RefreshIndicator(
+      onRefresh: refreshCustomers,
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: customersFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return ListView(children: [
+              const SizedBox(height: 80),
+              const Center(child: Text('Could not load customers')),
+              Padding(padding: const EdgeInsets.all(16), child: Text(snapshot.error.toString())),
+              Center(child: TextButton(onPressed: () => setState(loadCustomers), child: const Text('Retry'))),
+            ]);
+          }
+          final rows = snapshot.data ?? [];
+          if (rows.isEmpty) {
+            return ListView(children: const [
+              SizedBox(height: 110),
+              Icon(Icons.contacts_outlined, size: 48, color: Colors.black38),
+              Center(child: Text('Customers will appear here after orders are recorded.')),
+            ]);
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: rows.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 4),
+            itemBuilder: (context, i) {
+              final customer = rows[i];
+              final count = (customer['orders'] as List).length;
+              return Card(child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                title: Text(customer['name'].toString()),
+                subtitle: Text('\${customer['phone']} • $count order(s)'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showHistory(customer),
+              ));
+            },
+          );
+        },
+      ),
+    ),
   );
 }
