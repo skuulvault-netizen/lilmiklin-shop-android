@@ -179,7 +179,7 @@ class ShopDashboardPage extends StatelessWidget {
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersPage())),
               ),
             ),
-            const _ModuleTile(Icons.inventory_2_outlined, 'Products & inventory', 'Manage products and stock'),
+            Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF176B57)), title: const Text('Products & inventory'), subtitle: const Text('Manage products and stock'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductsPage())))),
             const _ModuleTile(Icons.point_of_sale, 'Sales & cash counter', 'Sales, cash totals and denomination counts'),
             const _ModuleTile(Icons.qr_code_scanner, 'Scanner', 'Barcode and QR workflows'),
             const _ModuleTile(Icons.people_outline, 'Staff', 'Staff accounts and permissions'),
@@ -207,6 +207,186 @@ class _ModuleTile extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
         ),
       );
+}
+
+
+class ProductsPage extends StatefulWidget {
+  const ProductsPage({super.key});
+  @override
+  State<ProductsPage> createState() => _ProductsPageState();
+}
+
+class _ProductsPageState extends State<ProductsPage> {
+  late Future<List<Map<String, dynamic>>> productsFuture;
+  @override
+  void initState() { super.initState(); loadProducts(); }
+  void loadProducts() {
+    productsFuture = supabase.from('products').select().eq('is_active', true).order('name');
+  }
+  Future<void> refreshProducts() async { setState(loadProducts); await productsFuture; }
+  Future<void> addProduct() async {
+    final saved = await showDialog<bool>(context: context, builder: (_) => const ProductDialog());
+    if (saved == true && mounted) {
+      setState(loadProducts);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Product added successfully')));
+    }
+  }
+  Future<void> editProduct(Map<String, dynamic> product) async {
+    final saved = await showDialog<bool>(context: context, builder: (_) => ProductDialog(product: product));
+    if (saved == true && mounted) {
+      setState(loadProducts);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Product updated successfully')));
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Products & inventory')),
+    floatingActionButton: FloatingActionButton.extended(onPressed: addProduct, icon: const Icon(Icons.add), label: const Text('Add product')),
+    body: RefreshIndicator(
+      onRefresh: refreshProducts,
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: productsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) return ListView(children: [
+            const SizedBox(height: 100),
+            const Center(child: Text('Could not load products.')),
+            Padding(padding: const EdgeInsets.all(16), child: Text(snapshot.error.toString(), textAlign: TextAlign.center)),
+            Center(child: OutlinedButton(onPressed: () => setState(loadProducts), child: const Text('Retry'))),
+          ]);
+          final products = snapshot.data ?? [];
+          if (products.isEmpty) return ListView(children: const [
+            SizedBox(height: 130), Icon(Icons.inventory_2_outlined, size: 54, color: Colors.black38),
+            SizedBox(height: 12), Center(child: Text('No products yet')),
+            Center(child: Text('Tap “Add product” to add your first product.')),
+          ]);
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+            itemCount: products.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 4),
+            itemBuilder: (context, index) {
+              final p = products[index];
+              final stockValue = (p['stock_quantity'] as num?)?.toDouble() ?? 0;
+              final limit = (p['low_stock_threshold'] as num?)?.toDouble() ?? 5;
+              final low = stockValue <= limit;
+              final priceValue = (p['selling_price'] as num?)?.toDouble() ?? 0;
+              final stockText = stockValue.toStringAsFixed(stockValue % 1 == 0 ? 0 : 2);
+              final skuText = p['sku'] == null || p['sku'].toString().isEmpty ? 'No SKU' : 'SKU: ' + p['sku'].toString();
+              return Card(child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: low ? Colors.orange.shade100 : Colors.green.shade100,
+                  child: Icon(Icons.inventory_2, color: low ? Colors.orange.shade900 : Colors.green.shade800),
+                ),
+                title: Text(p['name']?.toString() ?? 'Product'),
+                subtitle: Text('Stock: ' + stockText + (low ? ' • LOW STOCK' : '') + '\n' + skuText),
+                isThreeLine: true,
+                trailing: Text('GH₵ ' + priceValue.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold)),
+                onTap: () => editProduct(p),
+              ));
+            },
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class ProductDialog extends StatefulWidget {
+  const ProductDialog({super.key, this.product});
+  final Map<String, dynamic>? product;
+  @override
+  State<ProductDialog> createState() => _ProductDialogState();
+}
+
+class _ProductDialogState extends State<ProductDialog> {
+  final formKey = GlobalKey<FormState>();
+  late final TextEditingController name, sku, barcode, category, cost, selling, stock, threshold;
+  bool saving = false;
+  String? error;
+  bool get editing => widget.product != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.product ?? {};
+    name = TextEditingController(text: p['name']?.toString() ?? '');
+    sku = TextEditingController(text: p['sku']?.toString() ?? '');
+    barcode = TextEditingController(text: p['barcode']?.toString() ?? '');
+    category = TextEditingController(text: p['category']?.toString() ?? '');
+    cost = TextEditingController(text: editing ? (p['cost_price'] ?? 0).toString() : '');
+    selling = TextEditingController(text: editing ? (p['selling_price'] ?? 0).toString() : '');
+    stock = TextEditingController(text: editing ? (p['stock_quantity'] ?? 0).toString() : '0');
+    threshold = TextEditingController(text: editing ? (p['low_stock_threshold'] ?? 5).toString() : '5');
+  }
+
+  @override
+  void dispose() {
+    name.dispose(); sku.dispose(); barcode.dispose(); category.dispose();
+    cost.dispose(); selling.dispose(); stock.dispose(); threshold.dispose();
+    super.dispose();
+  }
+
+  String? validAmount(String? v) {
+    final n = double.tryParse(v ?? '');
+    return n == null || n < 0 ? 'Enter a valid amount' : null;
+  }
+
+  Widget field(TextEditingController controller, String label, {String? Function(String?)? validator, TextInputType keyboard = TextInputType.text}) =>
+    Padding(padding: const EdgeInsets.only(bottom: 12), child: TextFormField(
+      controller: controller, keyboardType: keyboard,
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+      validator: validator,
+    ));
+
+  Future<void> save() async {
+    if (!formKey.currentState!.validate()) return;
+    setState(() { saving = true; error = null; });
+    final data = <String, dynamic>{
+      'name': name.text.trim(),
+      'sku': sku.text.trim().isEmpty ? null : sku.text.trim(),
+      'barcode': barcode.text.trim().isEmpty ? null : barcode.text.trim(),
+      'category': category.text.trim().isEmpty ? null : category.text.trim(),
+      'cost_price': double.parse(cost.text),
+      'selling_price': double.parse(selling.text),
+      'stock_quantity': double.parse(stock.text),
+      'low_stock_threshold': double.parse(threshold.text),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    try {
+      if (editing) {
+        await supabase.from('products').update(data).eq('id', widget.product!['id']);
+      } else {
+        data['created_by'] = supabase.auth.currentUser!.id;
+        await supabase.from('products').insert(data);
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() { error = e.toString(); saving = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(editing ? 'Edit product' : 'Add product'),
+    content: SizedBox(width: 420, child: Form(
+      key: formKey,
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        field(name, 'Product name', validator: (v) => v == null || v.trim().isEmpty ? 'Enter product name' : null),
+        field(sku, 'SKU (optional)'),
+        field(barcode, 'Barcode (optional)'),
+        field(category, 'Category (optional)'),
+        field(cost, 'Cost price (GH₵)', keyboard: const TextInputType.numberWithOptions(decimal: true), validator: validAmount),
+        field(selling, 'Selling price (GH₵)', keyboard: const TextInputType.numberWithOptions(decimal: true), validator: validAmount),
+        field(stock, 'Stock quantity', keyboard: const TextInputType.numberWithOptions(decimal: true), validator: validAmount),
+        field(threshold, 'Low-stock alert at', keyboard: const TextInputType.numberWithOptions(decimal: true), validator: validAmount),
+        if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.red))),
+      ])),
+    )),
+    actions: [
+      TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : editing ? 'Save changes' : 'Save product')),
+    ],
+  );
 }
 
 class OrdersPage extends StatefulWidget {
