@@ -1166,11 +1166,11 @@ class _CustomersPageState extends State<CustomersPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SelectableText('Phone: \${customer['phone']}'),
+              SelectableText('Phone: ${customer['phone']}'),
               if ((customer['address'] ?? '').toString().isNotEmpty)
-                Text('Address: \${customer['address']}'),
+                Text('Address: ${customer['address']}'),
               const Divider(),
-              Text('Order history (\${orders.length})',
+              Text('Order history (${orders.length})',
                   style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               Flexible(
@@ -1183,8 +1183,8 @@ class _CustomersPageState extends State<CustomersPage> {
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(order['order_number']?.toString() ?? 'Order'),
-                      subtitle: Text('\${order['order_status']} • \${order['created_at']}'),
-                      trailing: Text('GH₵ \${amount.toStringAsFixed(2)}'),
+                      subtitle: Text('${order['order_status']} • ${order['created_at']}'),
+                      trailing: Text('GH₵ ${amount.toStringAsFixed(2)}'),
                     );
                   },
                 ),
@@ -1234,7 +1234,7 @@ class _CustomersPageState extends State<CustomersPage> {
               return Card(child: ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.person_outline)),
                 title: Text(customer['name'].toString()),
-                subtitle: Text('\${customer['phone']} • $count order(s)'),
+                subtitle: Text('${customer['phone']} • $count order(s)'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showHistory(customer),
               ));
