@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
+final supabase = Supabase.instance.client;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty) {
@@ -51,12 +53,10 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<AuthState>(
-        stream: Supabase.instance.client.auth.onAuthStateChange,
-        builder: (context, snapshot) {
-          return Supabase.instance.client.auth.currentSession == null
-              ? const StaffSignInPage()
-              : const ShopDashboardPage();
-        },
+        stream: supabase.auth.onAuthStateChange,
+        builder: (context, snapshot) => supabase.auth.currentSession == null
+            ? const StaffSignInPage()
+            : const ShopDashboardPage(),
       );
 }
 
@@ -86,7 +86,7 @@ class _StaffSignInPageState extends State<StaffSignInPage> {
       error = null;
     });
     try {
-      await Supabase.instance.client.auth.signInWithPassword(
+      await supabase.auth.signInWithPassword(
         email: email.text.trim(),
         password: password.text,
       );
@@ -139,7 +139,7 @@ class _StaffSignInPageState extends State<StaffSignInPage> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'For authorized LilMiklin staff only. Customers use the shop website and do not sign in here.',
+                      'For authorized LilMiklin staff only. Customers do not sign in here.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: Colors.black54),
                     ),
@@ -155,7 +155,7 @@ class _StaffSignInPageState extends State<StaffSignInPage> {
 class ShopDashboardPage extends StatelessWidget {
   const ShopDashboardPage({super.key});
 
-  Future<void> signOut() => Supabase.instance.client.auth.signOut();
+  Future<void> signOut() => supabase.auth.signOut();
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -165,19 +165,27 @@ class ShopDashboardPage extends StatelessWidget {
         ),
         body: ListView(
           padding: const EdgeInsets.all(16),
-          children: const [
-            Text('Shop overview', style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
-            SizedBox(height: 6),
-            Text('Owner and staff workspace'),
-            SizedBox(height: 20),
-            _ModuleTile(Icons.receipt_long, 'Orders', 'Review and update shop orders'),
-            _ModuleTile(Icons.inventory_2_outlined, 'Products & inventory', 'Manage products and stock'),
-            _ModuleTile(Icons.point_of_sale, 'Sales & cash counter', 'Sales, cash totals and denomination counts'),
-            _ModuleTile(Icons.qr_code_scanner, 'Scanner', 'Barcode and QR workflows'),
-            _ModuleTile(Icons.people_outline, 'Staff', 'Staff accounts and permissions'),
-            _ModuleTile(Icons.bar_chart, 'Reports', 'Sales and stock reports'),
-            SizedBox(height: 16),
-            Text('Modules are being connected after checking the existing database structure and access policies.',
+          children: [
+            const Text('Shop overview', style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const Text('Owner and staff workspace'),
+            const SizedBox(height: 20),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.receipt_long, color: Color(0xFF176B57)),
+                title: const Text('Orders'),
+                subtitle: const Text('Create, view and update shop orders'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrdersPage())),
+              ),
+            ),
+            const _ModuleTile(Icons.inventory_2_outlined, 'Products & inventory', 'Manage products and stock'),
+            const _ModuleTile(Icons.point_of_sale, 'Sales & cash counter', 'Sales, cash totals and denomination counts'),
+            const _ModuleTile(Icons.qr_code_scanner, 'Scanner', 'Barcode and QR workflows'),
+            const _ModuleTile(Icons.people_outline, 'Staff', 'Staff accounts and permissions'),
+            const _ModuleTile(Icons.bar_chart, 'Reports', 'Sales and stock reports'),
+            const SizedBox(height: 16),
+            const Text('Orders is the first connected module. Other modules will be connected next.',
                 style: TextStyle(fontSize: 12, color: Colors.black54)),
           ],
         ),
@@ -198,5 +206,312 @@ class _ModuleTile extends StatelessWidget {
           subtitle: Text(subtitle),
           trailing: const Icon(Icons.chevron_right),
         ),
+      );
+}
+
+class OrdersPage extends StatefulWidget {
+  const OrdersPage({super.key});
+
+  @override
+  State<OrdersPage> createState() => _OrdersPageState();
+}
+
+class _OrdersPageState extends State<OrdersPage> {
+  late Future<List<Map<String, dynamic>>> ordersFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    loadOrders();
+  }
+
+  void loadOrders() {
+    ordersFuture = supabase.from('orders').select().order('created_at', ascending: false);
+  }
+
+  Future<void> refreshOrders() async {
+    setState(loadOrders);
+    await ordersFuture;
+  }
+
+  Future<void> createOrder() async {
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (_) => const CreateOrderDialog(),
+    );
+    if (created == true && mounted) {
+      setState(loadOrders);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order created successfully')));
+    }
+  }
+
+  Future<void> changeStatus(Map<String, dynamic> order) async {
+    const statuses = ['pending', 'processing', 'ready', 'completed', 'cancelled'];
+    String selected = order['order_status'] as String? ?? 'pending';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(order['order_number']?.toString() ?? 'Order status'),
+        content: DropdownButtonFormField<String>(
+          value: selected,
+          decoration: const InputDecoration(labelText: 'Order status'),
+          items: statuses.map((s) => DropdownMenuItem(value: s, child: Text(s.toUpperCase()))).toList(),
+          onChanged: (value) {
+            if (value != null) selected = value;
+          },
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, selected), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (result == null) return;
+    try {
+      await supabase.from('orders').update({
+        'order_status': result,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', order['id']);
+      if (mounted) {
+        setState(loadOrders);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order status updated')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not update order: $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Orders')),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: createOrder,
+          icon: const Icon(Icons.add),
+          label: const Text('New order'),
+        ),
+        body: RefreshIndicator(
+          onRefresh: refreshOrders,
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: ordersFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return ListView(children: [
+                  const SizedBox(height: 100),
+                  const Icon(Icons.error_outline, size: 44),
+                  const Center(child: Text('Could not load orders.')),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(snapshot.error.toString(), textAlign: TextAlign.center),
+                  ),
+                  Center(child: OutlinedButton(onPressed: () => setState(loadOrders), child: const Text('Retry'))),
+                ]);
+              }
+              final orders = snapshot.data ?? [];
+              if (orders.isEmpty) {
+                return ListView(children: const [
+                  SizedBox(height: 130),
+                  Icon(Icons.receipt_long, size: 54, color: Colors.black38),
+                  SizedBox(height: 12),
+                  Center(child: Text('No orders yet')),
+                  Center(child: Text('Tap “New order” to create your first order.')),
+                ]);
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                itemCount: orders.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 4),
+                itemBuilder: (context, index) {
+                  final order = orders[index];
+                  final total = (order['total'] as num?)?.toDouble() ?? 0;
+                  return Card(
+                    child: ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.receipt_long)),
+                      title: Text(order['order_number']?.toString() ?? 'Order'),
+                      subtitle: Text(
+                        '${order['customer_name']} • ${order['order_status']}\n${order['payment_method']} • ${order['payment_status']}',
+                      ),
+                      isThreeLine: true,
+                      trailing: Text('GH₵ ${total.toStringAsFixed(2)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      onTap: () => changeStatus(order),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      );
+}
+
+class CreateOrderDialog extends StatefulWidget {
+  const CreateOrderDialog({super.key});
+
+  @override
+  State<CreateOrderDialog> createState() => _CreateOrderDialogState();
+}
+
+class _CreateOrderDialogState extends State<CreateOrderDialog> {
+  final formKey = GlobalKey<FormState>();
+  final customer = TextEditingController();
+  final phone = TextEditingController();
+  final address = TextEditingController();
+  final itemName = TextEditingController();
+  final quantity = TextEditingController(text: '1');
+  final price = TextEditingController();
+  final discount = TextEditingController(text: '0');
+  final notes = TextEditingController();
+  String paymentMethod = 'cash';
+  String paymentStatus = 'pending';
+  bool saving = false;
+  String? error;
+
+  double get subtotal {
+    final q = int.tryParse(quantity.text) ?? 0;
+    final p = double.tryParse(price.text) ?? 0;
+    return q * p;
+  }
+
+  double get total {
+    final d = double.tryParse(discount.text) ?? 0;
+    return (subtotal - d).clamp(0, double.infinity).toDouble();
+  }
+
+  @override
+  void dispose() {
+    customer.dispose();
+    phone.dispose();
+    address.dispose();
+    itemName.dispose();
+    quantity.dispose();
+    price.dispose();
+    discount.dispose();
+    notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (!formKey.currentState!.validate()) return;
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      final userId = supabase.auth.currentUser!.id;
+      await supabase.from('orders').insert({
+        'customer_name': customer.text.trim(),
+        'customer_phone': phone.text.trim(),
+        'customer_address': address.text.trim().isEmpty ? null : address.text.trim(),
+        'items': [
+          {
+            'name': itemName.text.trim(),
+            'quantity': int.parse(quantity.text),
+            'unit_price': double.parse(price.text),
+            'line_total': subtotal,
+          }
+        ],
+        'subtotal': subtotal,
+        'discount': double.parse(discount.text),
+        'total': total,
+        'payment_method': paymentMethod,
+        'payment_status': paymentStatus,
+        'order_status': 'pending',
+        'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+        'created_by': userId,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() {
+        error = e.toString();
+        saving = false;
+      });
+    }
+  }
+
+  Widget field(TextEditingController controller, String label,
+      {TextInputType keyboard = TextInputType.text, String? Function(String?)? validator}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: controller,
+          keyboardType: keyboard,
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+          validator: validator,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Create order'),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  field(customer, 'Customer name', validator: (v) => v == null || v.trim().isEmpty ? 'Enter customer name' : null),
+                  field(phone, 'Customer phone', keyboard: TextInputType.phone,
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Enter customer phone' : null),
+                  field(address, 'Customer address (optional)'),
+                  const Divider(),
+                  const Align(alignment: Alignment.centerLeft, child: Text('First order item', style: TextStyle(fontWeight: FontWeight.bold))),
+                  field(itemName, 'Product / item name', validator: (v) => v == null || v.trim().isEmpty ? 'Enter item name' : null),
+                  field(quantity, 'Quantity', keyboard: TextInputType.number,
+                      validator: (v) => (int.tryParse(v ?? '') ?? 0) < 1 ? 'Enter a quantity above zero' : null),
+                  field(price, 'Unit price (GH₵)', keyboard: const TextInputType.numberWithOptions(decimal: true),
+                      validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0 ? 'Enter a valid price' : null),
+                  field(discount, 'Discount (GH₵)', keyboard: const TextInputType.numberWithOptions(decimal: true),
+                      validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0 ? 'Enter a valid discount' : null),
+                  DropdownButtonFormField<String>(
+                    value: paymentMethod,
+                    decoration: const InputDecoration(labelText: 'Payment method', border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                      DropdownMenuItem(value: 'mtn_momo', child: Text('MTN MoMo')),
+                      DropdownMenuItem(value: 'telecel_cash', child: Text('Telecel Cash')),
+                      DropdownMenuItem(value: 'at_money', child: Text('AT Money')),
+                      DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer')),
+                      DropdownMenuItem(value: 'other', child: Text('Other')),
+                    ],
+                    onChanged: (v) => setState(() => paymentMethod = v ?? 'cash'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: paymentStatus,
+                    decoration: const InputDecoration(labelText: 'Payment status', border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'pending', child: Text('Pending')),
+                      DropdownMenuItem(value: 'paid', child: Text('Paid')),
+                      DropdownMenuItem(value: 'partial', child: Text('Partially paid')),
+                    ],
+                    onChanged: (v) => setState(() => paymentStatus = v ?? 'pending'),
+                  ),
+                  const SizedBox(height: 12),
+                  field(notes, 'Notes (optional)'),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text('Total: GH₵ ${total.toStringAsFixed(2)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                  ),
+                  if (error != null) Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(error!, style: const TextStyle(color: Colors.red)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving…' : 'Save order')),
+        ],
       );
 }
