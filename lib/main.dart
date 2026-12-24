@@ -5,7 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:barcode_widget/barcode_widget.dart';
+import 'package:barcode_widget/barcode_widget.dart' as barcode_widget;
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'admin_tools.dart';
@@ -838,7 +838,7 @@ class _ProductDialogState extends State<ProductDialog> {
                 Text(name.text.trim().isEmpty ? 'Product' : name.text.trim()),
                 const SizedBox(height: 12),
                 if (barcode.text.trim().isEmpty) const Text('Enter or scan a barcode first.')
-                else BarcodeWidget(barcode: Barcode.code128(), data: barcode.text.trim(), width: 270, height: 85, drawText: true),
+                else barcode_widget.BarcodeWidget(barcode: barcode_widget.Barcode.code128(), data: barcode.text.trim(), width: 270, height: 85, drawText: true),
               ])),
               actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
             )),
