@@ -320,6 +320,16 @@ class _SaleDialogState extends State<SaleDialog> {
       controller: c, keyboardType: type, onChanged: (_) => setState(() {}),
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()), validator: validator,
     ));
+  Future<void> scanProductBarcode() async {
+    final value = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const ProductBarcodeScanPage()),
+    );
+    if (value != null && value.isNotEmpty && mounted) {
+      setState(() => barcode.text = value);
+    }
+  }
+
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
     if (method == 'cash' && (double.tryParse(received.text) ?? 0) < total) {
@@ -581,7 +591,18 @@ class _ProductDialogState extends State<ProductDialog> {
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         field(name, 'Product name', validator: (v) => v == null || v.trim().isEmpty ? 'Enter product name' : null),
         field(sku, 'SKU (optional)'),
-        field(barcode, 'Barcode (optional)'),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: field(barcode, 'Barcode (optional)')),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: IconButton.filledTonal(
+              tooltip: 'Scan product barcode',
+              onPressed: saving ? null : scanProductBarcode,
+              icon: const Icon(Icons.qr_code_scanner),
+            ),
+          ),
+        ]),
         field(category, 'Category (optional)'),
         field(cost, 'Cost price (GH₵)', keyboard: const TextInputType.numberWithOptions(decimal: true), validator: validAmount),
         field(selling, 'Selling price (GH₵)', keyboard: const TextInputType.numberWithOptions(decimal: true), validator: validAmount),
@@ -1418,4 +1439,47 @@ class _SmsPageState extends State<SmsPage>{
   if(logs.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No SMS activity yet.')),
   ...logs.map((x)=>ListTile(contentPadding:EdgeInsets.zero,leading:Icon(x['status']=='sent'?Icons.check_circle:Icons.sms_failed_outlined),title:Text(x['recipient'].toString()),subtitle:Text(x['message'].toString()+'\\n'+x['created_at'].toString()),isThreeLine:true,trailing:Text(x['status'].toString().toUpperCase()))),
  ]));
+}
+
+
+class ProductBarcodeScanPage extends StatefulWidget {
+  const ProductBarcodeScanPage({super.key});
+
+  @override
+  State<ProductBarcodeScanPage> createState() => _ProductBarcodeScanPageState();
+}
+
+class _ProductBarcodeScanPageState extends State<ProductBarcodeScanPage> {
+  bool detected = false;
+
+  void handleDetection(BarcodeCapture capture) {
+    if (detected || capture.barcodes.isEmpty) return;
+    final value = capture.barcodes.first.rawValue;
+    if (value == null || value.trim().isEmpty) return;
+    detected = true;
+    Navigator.pop(context, value.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan product barcode')),
+    body: Stack(
+      children: [
+        MobileScanner(onDetect: handleDetection),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            color: Colors.black87,
+            child: const Text(
+              'Point the camera at the product barcode. The scanned code will fill the barcode field.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
