@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'admin_tools.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
@@ -336,8 +337,17 @@ class _SalesPageState extends State<SalesPage> {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bluetooth printing is disabled by the admin.')));
         return;
       }
-      final permission = await PrintBluetoothThermal.isPermissionBluetoothGranted;
-      if (!permission) throw Exception('Allow Nearby devices / Bluetooth permission for LilMiklin Shop in Android app settings.');
+      var permission = await PrintBluetoothThermal.isPermissionBluetoothGranted;
+      if (!permission) {
+        final statuses = await [
+          Permission.bluetoothConnect,
+          Permission.bluetoothScan,
+        ].request();
+        permission = statuses.values.every((status) => status.isGranted);
+      }
+      if (!permission || !await PrintBluetoothThermal.isPermissionBluetoothGranted) {
+        throw Exception('Nearby devices permission is required. Allow it when Android asks, then try printing again.');
+      }
       final bluetoothOn = await PrintBluetoothThermal.bluetoothEnabled;
       if (!bluetoothOn) throw Exception('Turn on Bluetooth and try again.');
       final paperWidth = await showDialog<int>(
