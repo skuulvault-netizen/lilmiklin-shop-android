@@ -479,6 +479,7 @@ class _SaleDialogState extends State<SaleDialog> {
   final discount = TextEditingController(text: '0');
   final received = TextEditingController();
   final notes = TextEditingController();
+  final customerPhone = TextEditingController();
   String method = 'cash';
   bool saving = false;
   bool productsLoading = true;
@@ -509,7 +510,7 @@ class _SaleDialogState extends State<SaleDialog> {
   @override
   void dispose() {
     item.dispose(); qty.dispose(); price.dispose(); discount.dispose();
-    received.dispose(); notes.dispose(); super.dispose();
+    received.dispose(); notes.dispose(); customerPhone.dispose(); super.dispose();
   }
 
   Widget field(TextEditingController c, String label, {TextInputType type = TextInputType.text, String? Function(String?)? validator}) =>
@@ -530,7 +531,7 @@ class _SaleDialogState extends State<SaleDialog> {
       final openSessions = await supabase.from('cash_sessions').select('id').eq('user_id', uid).eq('status', 'open').limit(1);
       final sessionId = openSessions.isNotEmpty ? openSessions.first['id'] : null;
       final quantity = double.parse(qty.text);
-      await supabase.rpc('record_shop_sale', params: {
+      final saleId = await supabase.rpc('record_shop_sale', params: {
         'p_sale': {
           'cash_session_id': method == 'cash' ? sessionId : null,
           'items': [{
@@ -552,6 +553,44 @@ class _SaleDialogState extends State<SaleDialog> {
         'p_product_id': selectedProduct?['id'],
         'p_quantity': selectedProduct == null ? null : quantity,
       });
+
+      final recipient = customerPhone.text.trim();
+      if (recipient.isNotEmpty) {
+        try {
+          await supabase.from('sales').update({'customer_phone': recipient}).eq('id', saleId);
+          final saleNumber = 'SALE-${saleId.toString().substring(0, 8).toUpperCase()}';
+          final receipt = [
+            'LILMIKLIN SHOP',
+            'SALES RECEIPT',
+            'Receipt: $saleNumber',
+            'Date: ${DateTime.now().toUtc().toIso8601String()}',
+            '--------------------------------',
+            '${item.text.trim()}  x$quantity  GH₵ ${subtotal.toStringAsFixed(1)}',
+            '--------------------------------',
+            'Subtotal: GH₵ ${subtotal.toStringAsFixed(1)}',
+            'Discount: GH₵ ${double.parse(discount.text).toStringAsFixed(1)}',
+            'TOTAL: GH₵ ${total.toStringAsFixed(1)}',
+            'Payment: $method',
+            'Status: paid',
+            'Thank you for shopping with us!',
+          ].join('\\n');
+          final sms = await supabase.functions.invoke('mnotify', body: {
+            'action': 'send',
+            'recipient': recipient,
+            'message': receipt,
+          });
+          final smsData = Map<String, dynamic>.from(sms.data as Map);
+          if (smsData['success'] != true) {
+            throw Exception(smsData['error'] ?? 'SMS was not accepted by mNotify');
+          }
+        } catch (smsError) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Sale saved, but automatic SMS failed: $smsError')),
+            );
+          }
+        }
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() { error = e.toString(); saving = false; });
@@ -563,6 +602,8 @@ class _SaleDialogState extends State<SaleDialog> {
     title: const Text('Record sale'),
     content: SizedBox(width: 420, child: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (productsLoading) const LinearProgressIndicator(),
+      TextFormField(controller: customerPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Customer phone for automatic receipt SMS (optional)', hintText: '0241234567', border: OutlineInputBorder())),
+      const SizedBox(height: 10),
       DropdownButtonFormField<String>(
         value: selectedProduct?['id']?.toString(),
         isExpanded: true,
