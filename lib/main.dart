@@ -28,7 +28,7 @@ class LilMiklinShopApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'LilMiklin Shop',
+        title: 'Golden Trust Enterprise',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B57)),
@@ -49,7 +49,7 @@ class SetupRequiredPage extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'LilMiklin Shop\n\nBuild configuration is incomplete. Set SUPABASE_URL and SUPABASE_ANON_KEY as secure build variables.',
+              'Golden Trust Enterprise\n\nBuild configuration is incomplete. Set SUPABASE_URL and SUPABASE_ANON_KEY as secure build variables.',
               textAlign: TextAlign.center,
             ),
           ),
@@ -121,7 +121,7 @@ class _StaffSignInPageState extends State<StaffSignInPage> {
                   children: [
                     const Icon(Icons.storefront, size: 64, color: Color(0xFF176B57)),
                     const SizedBox(height: 16),
-                    const Text('LilMiklin Shop', textAlign: TextAlign.center,
+                    const Text('Golden Trust Enterprise', textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
                     const Text('Owner & Staff Portal', textAlign: TextAlign.center),
                     const SizedBox(height: 32),
@@ -148,7 +148,7 @@ class _StaffSignInPageState extends State<StaffSignInPage> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'For authorized LilMiklin staff only. Customers do not sign in here.',
+                      'For authorized Golden Trust Enterprise staff only. Customers do not sign in here.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: Colors.black54),
                     ),
@@ -169,7 +169,7 @@ class ShopDashboardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('LilMiklin Shop'),
+          title: const Text('Golden Trust Enterprise'),
           actions: [IconButton(onPressed: signOut, icon: const Icon(Icons.logout))],
         ),
         body: ListView(
@@ -312,7 +312,7 @@ class _SalesPageState extends State<SalesPage> {
   void showReceipt(Map<String, dynamic> sale) {
     final items = sale['items'] is List ? List<Map<String,dynamic>>.from((sale['items'] as List).map((x)=>Map<String,dynamic>.from(x as Map))) : <Map<String,dynamic>>[];
     final lines = <String>[
-      'LILMIKLIN SHOP',
+      'GOLDEN TRUST ENTERPRISE',
       'SALES RECEIPT',
       'Receipt: '+(sale['sale_number']?.toString() ?? sale['id']?.toString() ?? ''),
       'Date: '+(sale['created_at']?.toString() ?? ''),
@@ -560,7 +560,7 @@ class _SaleDialogState extends State<SaleDialog> {
         try {
           final saleNumber = 'SALE-${saleId.toString().substring(0, 8).toUpperCase()}';
           final receipt = [
-            'LILMIKLIN SHOP',
+            'GOLDEN TRUST ENTERPRISE',
             'SALES RECEIPT',
             'Receipt: $saleNumber',
             'Date: ${DateTime.now().toUtc().toIso8601String()}',
