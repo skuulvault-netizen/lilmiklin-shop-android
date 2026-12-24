@@ -244,6 +244,10 @@ class _SalesPageState extends State<SalesPage> {
           icon: const Icon(Icons.calculate), label: const Text('Open Ghana cedi money counter'),
         ),
       )),
+      Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CashManagementPage())).then((_) { if (mounted) setState(loadSales); }),
+        icon: const Icon(Icons.account_balance_wallet), label: const Text('Cash opening, cash-in/out & closing'),
+      ))),
       Expanded(child: RefreshIndicator(
         onRefresh: refreshSales,
         child: FutureBuilder<List<Map<String, dynamic>>>(
@@ -317,7 +321,11 @@ class _SaleDialogState extends State<SaleDialog> {
     }
     setState(() { saving = true; error = null; });
     try {
+      final uid = supabase.auth.currentUser!.id;
+      final openSessions = await supabase.from('cash_sessions').select('id').eq('user_id', uid).eq('status', 'open').limit(1);
+      final sessionId = openSessions.isNotEmpty ? openSessions.first['id'] : null;
       await supabase.from('sales').insert({
+        'cash_session_id': method == 'cash' ? sessionId : null,
         'items': [{'name': item.text.trim(), 'quantity': double.parse(qty.text), 'unit_price': double.parse(price.text), 'line_total': subtotal}],
         'subtotal': subtotal,
         'discount': double.parse(discount.text),
@@ -1244,4 +1252,49 @@ class _CustomersPageState extends State<CustomersPage> {
       ),
     ),
   );
+}
+
+class CashManagementPage extends StatefulWidget {
+ const CashManagementPage({super.key});
+ @override State<CashManagementPage> createState()=>_CashManagementPageState();
+}
+class _CashManagementPageState extends State<CashManagementPage>{
+ Map<String,dynamic>? session; List<Map<String,dynamic>> movements=[]; double cashSales=0; bool loading=true; String? error;
+ @override void initState(){super.initState();load();}
+ Future<void> load() async {
+  setState((){loading=true;error=null;});
+  try{
+   final uid=supabase.auth.currentUser!.id;
+   final rows=await supabase.from('cash_sessions').select().eq('user_id',uid).eq('status','open').limit(1);
+   if(rows.isEmpty){session=null;movements=[];cashSales=0;}
+   else{
+    session=Map<String,dynamic>.from(rows.first);final id=session!['id'];
+    movements=List<Map<String,dynamic>>.from(await supabase.from('cash_movements').select().eq('session_id',id).order('created_at',ascending:false));
+    final sales=await supabase.from('sales').select('total').eq('cash_session_id',id).eq('payment_method','cash').eq('payment_status','paid');
+    cashSales=sales.fold<double>(0,(v,x)=>v+((x['total'] as num?)?.toDouble()??0));
+   }
+  }catch(e){error=e.toString();}
+  if(mounted)setState(()=>loading=false);
+ }
+ double get opening=>(session?['opening_balance'] as num?)?.toDouble()??0;
+ double get cashIn=>movements.where((x)=>x['movement_type']=='cash_in').fold<double>(0,(v,x)=>v+((x['amount'] as num?)?.toDouble()??0));
+ double get cashOut=>movements.where((x)=>x['movement_type']=='cash_out').fold<double>(0,(v,x)=>v+((x['amount'] as num?)?.toDouble()??0));
+ double get expected=>opening+cashSales+cashIn-cashOut;
+ Future<void> openSession() async{
+  final c=TextEditingController(text:'0');
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Open cash session'),content:TextField(controller:c,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Opening balance (GH₵)')),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Open'))]));
+  if(ok==true){try{final n=double.parse(c.text);if(n<0)throw Exception('Balance cannot be negative');await supabase.from('cash_sessions').insert({'user_id':supabase.auth.currentUser!.id,'opening_balance':n,'status':'open'});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}c.dispose();
+ }
+ Future<void> movement(String type) async{
+  final amount=TextEditingController();final reason=TextEditingController();final key=GlobalKey<FormState>();
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text(type=='cash_in'?'Cash-in':'Cash-out'),content:Form(key:key,child:Column(mainAxisSize:MainAxisSize.min,children:[TextFormField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (GH₵)'),validator:(v)=>(double.tryParse(v??'')??0)<=0?'Enter amount above zero':null),TextFormField(controller:reason,decoration:const InputDecoration(labelText:'Reason'),validator:(v)=>v==null||v.trim().isEmpty?'Enter reason':null)])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:(){if(key.currentState!.validate())Navigator.pop(ctx,true);},child:const Text('Save'))]));
+  if(ok==true){try{await supabase.from('cash_movements').insert({'session_id':session!['id'],'user_id':supabase.auth.currentUser!.id,'movement_type':type,'amount':double.parse(amount.text),'reason':reason.text.trim()});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}amount.dispose();reason.dispose();
+ }
+ Future<void> closeSession() async{
+  final c=TextEditingController(text:expected.toStringAsFixed(2));
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Close cash session'),content:Column(mainAxisSize:MainAxisSize.min,children:[Text('Expected cash: GH₵ '+expected.toStringAsFixed(2)),TextField(controller:c,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Actual counted cash (GH₵)'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Close session'))]));
+  if(ok==true){try{final actual=double.parse(c.text);if(actual<0)throw Exception('Balance cannot be negative');await supabase.from('cash_sessions').update({'closing_balance':actual,'status':'closed','closed_at':DateTime.now().toUtc().toIso8601String()}).eq('id',session!['id']);await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Session closed. Difference: GH₵ '+(actual-expected).toStringAsFixed(2))));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}c.dispose();
+ }
+ Widget metric(String label,double n)=>Card(child:ListTile(title:Text(label),trailing:Text('GH₵ '+n.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.bold))));
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Cash management'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Text(error!)):session==null?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const Text('No open cash session'),const SizedBox(height:12),FilledButton.icon(onPressed:openSession,icon:const Icon(Icons.lock_open),label:const Text('Open cash session'))])):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(12),children:[metric('Opening balance',opening),metric('Cash sales',cashSales),metric('Cash-in',cashIn),metric('Cash-out',cashOut),Card(color:Theme.of(context).colorScheme.primaryContainer,child:ListTile(title:const Text('Expected cash'),trailing:Text('GH₵ '+expected.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)))),Wrap(spacing:8,runSpacing:8,children:[FilledButton.tonalIcon(onPressed:()=>movement('cash_in'),icon:const Icon(Icons.add),label:const Text('Cash-in')),FilledButton.tonalIcon(onPressed:()=>movement('cash_out'),icon:const Icon(Icons.remove),label:const Text('Cash-out')),FilledButton.icon(onPressed:closeSession,icon:const Icon(Icons.lock),label:const Text('Close session'))]),const SizedBox(height:16),const Text('Cash movements',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),...movements.map((m)=>ListTile(title:Text(m['reason'].toString()),subtitle:Text(m['created_at'].toString()),trailing:Text((m['movement_type']=='cash_in'?'+':'-')+' GH₵ '+((m['amount'] as num?)?.toDouble()??0).toStringAsFixed(2))))])));
 }
