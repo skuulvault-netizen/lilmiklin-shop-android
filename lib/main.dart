@@ -6,6 +6,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:barcode_widget/barcode_widget.dart';
+import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -196,6 +197,7 @@ class ShopDashboardPage extends StatelessWidget {
             Card(child: ListTile(leading: const Icon(Icons.payments_outlined), title: const Text('Expenses'), subtitle: const Text('Record shop spending'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesPage())))),
             Card(child: ListTile(leading: const Icon(Icons.stars_outlined), title: const Text('Customer loyalty'), subtitle: const Text('Manage customer points and rewards'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LoyaltyPage())))),
             Card(child: ListTile(leading: const Icon(Icons.backup_outlined), title: const Text('Shop backups'), subtitle: const Text('Create owner-only data snapshots'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShopBackupPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.bluetooth), title: const Text('Bluetooth printing settings'), subtitle: const Text('Admin controls for receipt printing'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BluetoothPrintingSettingsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
             const Text('Use Staff to link existing Supabase Auth accounts to the shop.', style: TextStyle(fontSize: 12, color: Colors.black54)),
@@ -222,6 +224,72 @@ class _ModuleTile extends StatelessWidget {
 }
 
 
+
+
+class BluetoothPrintingSettingsPage extends StatefulWidget {
+  const BluetoothPrintingSettingsPage({super.key});
+  @override
+  State<BluetoothPrintingSettingsPage> createState() => _BluetoothPrintingSettingsPageState();
+}
+
+class _BluetoothPrintingSettingsPageState extends State<BluetoothPrintingSettingsPage> {
+  bool loading = true;
+  bool saving = false;
+  bool isOwner = false;
+  bool enabled = false;
+  String? error;
+
+  @override
+  void initState() { super.initState(); load(); }
+
+  Future<void> load() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final uid = supabase.auth.currentUser!.id;
+      final staff = await supabase.from('staff').select('is_owner').eq('user_id', uid).maybeSingle();
+      isOwner = staff?['is_owner'] == true;
+      if (isOwner) {
+        final row = await supabase.from('shop_settings').select('bluetooth_printing_enabled').eq('id', 'main').maybeSingle();
+        enabled = row?['bluetooth_printing_enabled'] == true;
+      }
+    } catch (e) { error = e.toString(); }
+    if (mounted) setState(() { loading = false; });
+  }
+
+  Future<void> setEnabled(bool value) async {
+    setState(() { saving = true; error = null; });
+    try {
+      await supabase.from('shop_settings').update({
+        'bluetooth_printing_enabled': value,
+        'updated_by': supabase.auth.currentUser!.id,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', 'main');
+      if (mounted) setState(() { enabled = value; saving = false; });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); saving = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Bluetooth printing')),
+    body: loading ? const Center(child: CircularProgressIndicator()) : !isOwner
+      ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Only the shop admin can change Bluetooth printing settings.')))
+      : ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: SwitchListTile(
+            secondary: const Icon(Icons.bluetooth),
+            title: const Text('Allow Bluetooth receipt printing'),
+            subtitle: Text(enabled ? 'ON — staff can print receipts' : 'OFF — Bluetooth printing is blocked for staff'),
+            value: enabled,
+            onChanged: saving ? null : setEnabled,
+          )),
+          const SizedBox(height: 8),
+          const Text('Pair the thermal printer with this Android phone in Bluetooth settings before printing. The admin switch applies to all staff accounts.', style: TextStyle(color: Colors.black54)),
+          if (saving) const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator())),
+          if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: Colors.red))),
+        ]),
+  );
+}
 
 class SalesPage extends StatefulWidget {
   const SalesPage({super.key});
@@ -255,7 +323,42 @@ class _SalesPageState extends State<SalesPage> {
       'Thank you for shopping with us!',
     ];
     final receipt=lines.join('\n');
-    showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Sales receipt'),content:SizedBox(width:360,child:SingleChildScrollView(child:SelectableText(receipt))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),FilledButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:receipt));Navigator.pop(ctx);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Receipt copied. You can share or print it from another app.')));},icon:const Icon(Icons.copy),label:const Text('Copy receipt'))]));
+    showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Sales receipt'),content:SizedBox(width:360,child:SingleChildScrollView(child:SelectableText(receipt))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),OutlinedButton.icon(onPressed:()=>printReceipt(receipt),icon:const Icon(Icons.bluetooth),label:const Text('Print')),FilledButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:receipt));Navigator.pop(ctx);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Receipt copied.')));},icon:const Icon(Icons.copy),label:const Text('Copy'))]));
+  }
+
+  Future<void> printReceipt(String receipt) async {
+    try {
+      final setting = await supabase.from('shop_settings').select('bluetooth_printing_enabled').eq('id', 'main').maybeSingle();
+      if (setting?['bluetooth_printing_enabled'] != true) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bluetooth printing is disabled by the admin.')));
+        return;
+      }
+      final devices = await PrintBluetoothThermal.pairedBluetooths;
+      if (devices.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pair a Bluetooth thermal printer in Android Bluetooth settings first.')));
+        return;
+      }
+      if (!mounted) return;
+      final selected = await showDialog<BluetoothInfo>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Choose Bluetooth printer'),
+        content: SizedBox(width: 360, child: ListView(shrinkWrap: true, children: devices.map((d) => ListTile(
+          leading: const Icon(Icons.print),
+          title: Text(d.name),
+          subtitle: Text(d.macAdress),
+          onTap: () => Navigator.pop(ctx, d),
+        )).toList())),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel'))],
+      ));
+      if (selected == null) return;
+      final connected = await PrintBluetoothThermal.connect(macPrinterAddress: selected.macAdress);
+      if (!connected) throw Exception('Could not connect to the printer.');
+      final printed = await PrintBluetoothThermal.writeString(printText: PrintTextSize(size: 1, text: receipt + '\\n\\n'));
+      await PrintBluetoothThermal.disconnect;
+      if (!printed) throw Exception('The printer did not accept the receipt.');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Receipt sent to Bluetooth printer.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bluetooth print failed: $e')));
+    }
   }
 
   Future<void> recordSale() async {
