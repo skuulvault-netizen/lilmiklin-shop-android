@@ -161,7 +161,17 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       final full = await _db.from('shop_backups').select('backup_data').eq('id', backup['id']).single();
       final data = Map<String, dynamic>.from(full['backup_data'] as Map);
       final tables = Map<String, dynamic>.from(data['tables'] as Map);
-      const order = ['products', 'orders', 'sales', 'shop_expenses', 'customer_loyalty', 'loyalty_transactions'];
+      // Restore parent records before their dependent records.
+      const order = [
+        'products',
+        'orders',
+        'cash_sessions',
+        'sales',
+        'cash_movements',
+        'shop_expenses',
+        'customer_loyalty',
+        'loyalty_transactions',
+      ];
       var restored = 0;
       for (final table in order) {
         final raw = tables[table];
@@ -169,6 +179,19 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
         final rows = raw.map((r) => Map<String, dynamic>.from(r as Map)).toList();
         await _db.from(table).upsert(rows, onConflict: 'id');
         restored += rows.length;
+      }
+
+      // shop_settings is keyed by text and only grants UPDATE (not INSERT).
+      // Update existing settings rows without attempting an upsert.
+      final rawSettings = tables['shop_settings'];
+      if (rawSettings is List) {
+        for (final raw in rawSettings) {
+          final setting = Map<String, dynamic>.from(raw as Map);
+          final id = setting.remove('id');
+          if (id == null) continue;
+          await _db.from('shop_settings').update(setting).eq('id', id);
+          restored++;
+        }
       }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Backup merge completed: $restored rows processed.')));
     } catch (e) {
