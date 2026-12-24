@@ -548,6 +548,7 @@ class _SaleDialogState extends State<SaleDialog> {
           'amount_received': double.tryParse(received.text) ?? total,
           'change_given': method == 'cash' ? change : 0,
           'payment_status': 'paid',
+          'customer_phone': customerPhone.text.trim().isEmpty ? null : customerPhone.text.trim(),
           'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
         },
         'p_product_id': selectedProduct?['id'],
@@ -557,7 +558,6 @@ class _SaleDialogState extends State<SaleDialog> {
       final recipient = customerPhone.text.trim();
       if (recipient.isNotEmpty) {
         try {
-          await supabase.from('sales').update({'customer_phone': recipient}).eq('id', saleId);
           final saleNumber = 'SALE-${saleId.toString().substring(0, 8).toUpperCase()}';
           final receipt = [
             'LILMIKLIN SHOP',
