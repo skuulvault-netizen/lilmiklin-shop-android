@@ -78,3 +78,15 @@ FOR EACH ROW EXECUTE FUNCTION public.capture_shop_activity();
 DROP TRIGGER IF EXISTS audit_staff_activity ON public.staff;
 CREATE TRIGGER audit_staff_activity AFTER INSERT OR UPDATE OR DELETE ON public.staff
 FOR EACH ROW EXECUTE FUNCTION public.capture_shop_activity();
+
+DROP TRIGGER IF EXISTS audit_customer_loyalty_activity ON public.customer_loyalty;
+CREATE TRIGGER audit_customer_loyalty_activity AFTER INSERT OR UPDATE OR DELETE ON public.customer_loyalty
+FOR EACH ROW EXECUTE FUNCTION public.capture_shop_activity();
+
+DROP TRIGGER IF EXISTS audit_loyalty_transactions_activity ON public.loyalty_transactions;
+CREATE TRIGGER audit_loyalty_transactions_activity AFTER INSERT OR UPDATE OR DELETE ON public.loyalty_transactions
+FOR EACH ROW EXECUTE FUNCTION public.capture_shop_activity();
+
+DROP TRIGGER IF EXISTS audit_shop_settings_activity ON public.shop_settings;
+CREATE TRIGGER audit_shop_settings_activity AFTER INSERT OR UPDATE OR DELETE ON public.shop_settings
+FOR EACH ROW EXECUTE FUNCTION public.capture_shop_activity();
