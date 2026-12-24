@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:barcode_widget/barcode_widget.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -596,6 +597,20 @@ class _ProductDialogState extends State<ProductDialog> {
         field(sku, 'SKU (optional)'),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: field(barcode, 'Barcode (optional)')),
+          IconButton(
+            tooltip: 'Show barcode label',
+            onPressed: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+              title: const Text('Product barcode label'),
+              content: SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(name.text.trim().isEmpty ? 'Product' : name.text.trim()),
+                const SizedBox(height: 12),
+                if (barcode.text.trim().isEmpty) const Text('Enter or scan a barcode first.')
+                else BarcodeWidget(barcode: Barcode.code128(), data: barcode.text.trim(), width: 270, height: 85, drawText: true),
+              ])),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+            )),
+            icon: const Icon(Icons.qr_code_2),
+          ),
           const SizedBox(width: 8),
           Padding(
             padding: const EdgeInsets.only(top: 2),
