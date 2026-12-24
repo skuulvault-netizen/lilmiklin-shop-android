@@ -13,6 +13,19 @@ workflows:
           if [ ! -d android ]; then
             flutter create --platforms=android .
           fi
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          manifest = path.read_text()
+          permissions = '''    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+          '''
+          if 'android.permission.BLUETOOTH_CONNECT' not in manifest:
+              manifest = manifest.replace('    <application', permissions + '    <application', 1)
+              path.write_text(manifest)
+          PY
       - name: Install dependencies
         script: flutter pub get
       - name: Build debug APK
