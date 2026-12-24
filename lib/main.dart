@@ -339,11 +339,7 @@ class _SalesPageState extends State<SalesPage> {
       }
       var permission = await PrintBluetoothThermal.isPermissionBluetoothGranted;
       if (!permission) {
-        final statuses = await [
-          Permission.bluetoothConnect,
-          Permission.bluetoothScan,
-        ].request();
-        permission = statuses.values.every((status) => status.isGranted);
+        permission = await Permission.bluetoothConnect.request().isGranted;
       }
       if (!permission || !await PrintBluetoothThermal.isPermissionBluetoothGranted) {
         throw Exception('Nearby devices permission is required. Allow it when Android asks, then try printing again.');
