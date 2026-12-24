@@ -237,6 +237,27 @@ class _SalesPageState extends State<SalesPage> {
     salesFuture = supabase.from('sales').select().order('created_at', ascending: false);
   }
   Future<void> refreshSales() async { setState(loadSales); await salesFuture; }
+  void showReceipt(Map<String, dynamic> sale) {
+    final items = sale['items'] is List ? List<Map<String,dynamic>>.from((sale['items'] as List).map((x)=>Map<String,dynamic>.from(x as Map))) : <Map<String,dynamic>>[];
+    final lines = <String>[
+      'LILMIKLIN SHOP',
+      'SALES RECEIPT',
+      'Receipt: '+(sale['sale_number']?.toString() ?? sale['id']?.toString() ?? ''),
+      'Date: '+(sale['created_at']?.toString() ?? ''),
+      '--------------------------------',
+      ...items.map((x)=>(x['name']?.toString() ?? 'Item')+'  x'+(x['quantity']?.toString() ?? '1')+'  GH₵ '+(x['line_total']?.toString() ?? '0')),
+      '--------------------------------',
+      'Subtotal: GH₵ '+(sale['subtotal']?.toString() ?? '0'),
+      'Discount: GH₵ '+(sale['discount']?.toString() ?? '0'),
+      'TOTAL: GH₵ '+(sale['total']?.toString() ?? '0'),
+      'Payment: '+(sale['payment_method']?.toString() ?? ''),
+      'Status: '+(sale['payment_status']?.toString() ?? ''),
+      'Thank you for shopping with us!',
+    ];
+    final receipt=lines.join('\n');
+    showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Sales receipt'),content:SizedBox(width:360,child:SingleChildScrollView(child:SelectableText(receipt))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),FilledButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:receipt));Navigator.pop(ctx);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Receipt copied. You can share or print it from another app.')));},icon:const Icon(Icons.copy),label:const Text('Copy receipt'))]));
+  }
+
   Future<void> recordSale() async {
     final saved = await showDialog<bool>(context: context, builder: (_) => const SaleDialog());
     if (saved == true && mounted) {
@@ -287,6 +308,7 @@ class _SalesPageState extends State<SalesPage> {
                   title: Text(s['sale_number']?.toString() ?? 'Sale'),
                   subtitle: Text((s['payment_method'] ?? 'cash').toString() + ' • ' + (s['payment_status'] ?? '').toString()),
                   trailing: Text('GH₵ ' + amount.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  onTap: () => showReceipt(s),
                 ));
               },
             );
