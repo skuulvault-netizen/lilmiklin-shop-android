@@ -190,6 +190,7 @@ class ShopDashboardPage extends StatelessWidget {
             Card(child: ListTile(leading: const Icon(Icons.qr_code_scanner, color: Color(0xFF176B57)), title: const Text('Scanner'), subtitle: const Text('Scan product barcodes and QR codes'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScannerPage())))),
             Card(child: ListTile(leading: const Icon(Icons.document_scanner_outlined, color: Color(0xFF176B57)), title: const Text('Receipt & invoice scanner'), subtitle: const Text('Capture a receipt and extract its text'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReceiptOcrPage())))),
             Card(child: ListTile(leading: const Icon(Icons.camera_alt_outlined, color: Color(0xFF176B57)), title: const Text('Camera-assisted cedi counter'), subtitle: const Text('Photograph cash, confirm denomination and count'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CediCameraAssistPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.sms_outlined, color: Color(0xFF176B57)), title: const Text('SMS & mNotify credits'), subtitle: const Text('Send customer SMS and check credit balance'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.people_outline, color: Color(0xFF176B57)), title: const Text('Staff'), subtitle: const Text('Manage staff access and roles'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffPage())))),
             Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
@@ -1370,5 +1371,51 @@ class _CediCameraAssistPageState extends State<CediCameraAssistPage>{
   FilledButton.icon(onPressed:addCount,icon:const Icon(Icons.add),label:const Text('Add confirmed count')),
   const SizedBox(height:20),
   Card(color:Theme.of(context).colorScheme.primaryContainer,child:ListTile(title:const Text('Running cash total'),trailing:Text('GH₵ '+total.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:20)))),
+ ]));
+}
+
+class SmsPage extends StatefulWidget {
+ const SmsPage({super.key});
+ @override State<SmsPage> createState()=>_SmsPageState();
+}
+class _SmsPageState extends State<SmsPage>{
+ final phone=TextEditingController(); final message=TextEditingController();
+ bool busy=false; String? balanceText; String? error; List<Map<String,dynamic>> logs=[];
+ @override void initState(){super.initState();load();}
+ Future<void> load() async{
+  setState(()=>busy=true);error=null;
+  try{
+   final response=await supabase.functions.invoke('mnotify',body:{'action':'balance'});
+   final data=Map<String,dynamic>.from(response.data as Map);
+   balanceText=(data['balance']??0).toString()+' credits  •  '+(data['bonus']??0).toString()+' bonus';
+   final rows=await supabase.from('sms_logs').select('recipient,message,status,created_at').order('created_at',ascending:false).limit(20);
+   logs=List<Map<String,dynamic>>.from(rows);
+  }catch(e){error=e.toString();}
+  if(mounted)setState(()=>busy=false);
+ }
+ Future<void> send() async{
+  if(phone.text.trim().isEmpty||message.text.trim().isEmpty){setState(()=>error='Enter the phone number and message.');return;}
+  setState(()=>busy=true);error=null;
+  try{
+   final response=await supabase.functions.invoke('mnotify',body:{'action':'send','recipient':phone.text.trim(),'message':message.text.trim()});
+   final data=Map<String,dynamic>.from(response.data as Map);
+   if(data['success']!=true)throw Exception(data['error']??'SMS could not be sent');
+   phone.clear();message.clear();
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('SMS submitted. Credits left: '+(data['credit_left']?.toString()??'check balance'))));
+   await load();
+  }catch(e){error=e.toString();if(mounted)setState(()=>busy=false);}
+ }
+ @override void dispose(){phone.dispose();message.dispose();super.dispose();}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('SMS & mNotify'),actions:[IconButton(onPressed:busy?null:load,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
+  Card(child:ListTile(leading:const Icon(Icons.account_balance_wallet),title:const Text('SMS credit balance'),subtitle:Text(balanceText??'Not loaded'),trailing:busy?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):null)),
+  const SizedBox(height:12),const Text('Send customer SMS',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+  TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Ghana phone number',hintText:'0241234567',border:OutlineInputBorder())),
+  const SizedBox(height:10),
+  TextField(controller:message,maxLines:4,maxLength:1000,decoration:const InputDecoration(labelText:'Message',border:OutlineInputBorder())),
+  Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:busy?null:send,icon:const Icon(Icons.send),label:const Text('Send SMS'))),
+  if(error!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(error!,style:const TextStyle(color:Colors.red))),
+  const SizedBox(height:18),const Text('Recent SMS activity',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+  if(logs.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No SMS activity yet.')),
+  ...logs.map((x)=>ListTile(contentPadding:EdgeInsets.zero,leading:Icon(x['status']=='sent'?Icons.check_circle:Icons.sms_failed_outlined),title:Text(x['recipient'].toString()),subtitle:Text(x['message'].toString()+'\\n'+x['created_at'].toString()),isThreeLine:true,trailing:Text(x['status'].toString().toUpperCase()))),
  ]));
 }
