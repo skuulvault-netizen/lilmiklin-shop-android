@@ -323,16 +323,6 @@ class _SaleDialogState extends State<SaleDialog> {
       controller: c, keyboardType: type, onChanged: (_) => setState(() {}),
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()), validator: validator,
     ));
-  Future<void> scanProductBarcode() async {
-    final value = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => const ProductBarcodeScanPage()),
-    );
-    if (value != null && value.isNotEmpty && mounted) {
-      setState(() => barcode.text = value);
-    }
-  }
-
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
     if (method == 'cash' && (double.tryParse(received.text) ?? 0) < total) {
@@ -558,6 +548,16 @@ class _ProductDialogState extends State<ProductDialog> {
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
       validator: validator,
     ));
+
+  Future<void> scanProductBarcode() async {
+    final value = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const ProductBarcodeScanPage()),
+    );
+    if (value != null && value.isNotEmpty && mounted) {
+      setState(() => barcode.text = value);
+    }
+  }
 
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
