@@ -441,17 +441,43 @@ class _SaleDialogState extends State<SaleDialog> {
   final notes = TextEditingController();
   String method = 'cash';
   bool saving = false;
+  bool productsLoading = true;
   String? error;
+  List<Map<String, dynamic>> products = [];
+  Map<String, dynamic>? selectedProduct;
+
   double get subtotal => (double.tryParse(qty.text) ?? 0) * (double.tryParse(price.text) ?? 0);
   double get total => (subtotal - (double.tryParse(discount.text) ?? 0)).clamp(0, double.infinity).toDouble();
   double get change => ((double.tryParse(received.text) ?? 0) - total).clamp(0, double.infinity).toDouble();
+
   @override
-  void dispose() { item.dispose(); qty.dispose(); price.dispose(); discount.dispose(); received.dispose(); notes.dispose(); super.dispose(); }
+  void initState() {
+    super.initState();
+    loadProducts();
+  }
+
+  Future<void> loadProducts() async {
+    try {
+      final rows = await supabase.from('products').select('id,name,selling_price,stock_quantity').eq('is_active', true).order('name');
+      products = List<Map<String, dynamic>>.from(rows);
+    } catch (e) {
+      error = 'Could not load inventory products: $e';
+    }
+    if (mounted) setState(() => productsLoading = false);
+  }
+
+  @override
+  void dispose() {
+    item.dispose(); qty.dispose(); price.dispose(); discount.dispose();
+    received.dispose(); notes.dispose(); super.dispose();
+  }
+
   Widget field(TextEditingController c, String label, {TextInputType type = TextInputType.text, String? Function(String?)? validator}) =>
     Padding(padding: const EdgeInsets.only(bottom: 10), child: TextFormField(
       controller: c, keyboardType: type, onChanged: (_) => setState(() {}),
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()), validator: validator,
     ));
+
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
     if (method == 'cash' && (double.tryParse(received.text) ?? 0) < total) {
@@ -463,26 +489,65 @@ class _SaleDialogState extends State<SaleDialog> {
       final uid = supabase.auth.currentUser!.id;
       final openSessions = await supabase.from('cash_sessions').select('id').eq('user_id', uid).eq('status', 'open').limit(1);
       final sessionId = openSessions.isNotEmpty ? openSessions.first['id'] : null;
-      await supabase.from('sales').insert({
-        'cash_session_id': method == 'cash' ? sessionId : null,
-        'items': [{'name': item.text.trim(), 'quantity': double.parse(qty.text), 'unit_price': double.parse(price.text), 'line_total': subtotal}],
-        'subtotal': subtotal,
-        'discount': double.parse(discount.text),
-        'total': total,
-        'payment_method': method,
-        'amount_received': double.tryParse(received.text) ?? total,
-        'change_given': method == 'cash' ? change : 0,
-        'payment_status': 'paid',
-        'cashier_id': supabase.auth.currentUser!.id,
-        'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+      final quantity = double.parse(qty.text);
+      await supabase.rpc('record_shop_sale', params: {
+        'p_sale': {
+          'cash_session_id': method == 'cash' ? sessionId : null,
+          'items': [{
+            'name': item.text.trim(),
+            'quantity': quantity,
+            'unit_price': double.parse(price.text),
+            'line_total': subtotal,
+            if (selectedProduct != null) 'product_id': selectedProduct!['id'],
+          }],
+          'subtotal': subtotal,
+          'discount': double.parse(discount.text),
+          'total': total,
+          'payment_method': method,
+          'amount_received': double.tryParse(received.text) ?? total,
+          'change_given': method == 'cash' ? change : 0,
+          'payment_status': 'paid',
+          'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+        },
+        'p_product_id': selectedProduct?['id'],
+        'p_quantity': selectedProduct == null ? null : quantity,
       });
       if (mounted) Navigator.pop(context, true);
-    } catch (e) { setState(() { error = e.toString(); saving = false; }); }
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); saving = false; });
+    }
   }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Record sale'),
     content: SizedBox(width: 420, child: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (productsLoading) const LinearProgressIndicator(),
+      DropdownButtonFormField<String>(
+        value: selectedProduct?['id']?.toString(),
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Link inventory product (optional)', border: OutlineInputBorder()),
+        items: products.map((p) => DropdownMenuItem<String>(
+          value: p['id'].toString(),
+          child: Text('${p['name']} • Stock: ${p['stock_quantity']}'),
+        )).toList(),
+        onChanged: saving ? null : (id) {
+          setState(() {
+            selectedProduct = id == null ? null : products.firstWhere((p) => p['id'].toString() == id);
+            if (selectedProduct != null) {
+              item.text = selectedProduct!['name'].toString();
+              price.text = (selectedProduct!['selling_price'] ?? 0).toString();
+            }
+          });
+        },
+      ),
+      if (selectedProduct != null) Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 10),
+        child: Align(alignment: Alignment.centerLeft, child: Text(
+          'Available stock: ${selectedProduct!['stock_quantity']} • Stock is checked and reduced when this sale is saved.',
+          style: const TextStyle(color: Colors.black54),
+        )),
+      ),
       field(item, 'Item description', validator: (v) => v == null || v.trim().isEmpty ? 'Enter item' : null),
       field(qty, 'Quantity', type: const TextInputType.numberWithOptions(decimal: true), validator: (v) => (double.tryParse(v ?? '') ?? 0) <= 0 ? 'Enter quantity above zero' : null),
       field(price, 'Unit price (GH₵)', type: const TextInputType.numberWithOptions(decimal: true), validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0 ? 'Enter valid price' : null),
