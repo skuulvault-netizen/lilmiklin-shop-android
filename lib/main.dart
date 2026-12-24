@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
+import 'admin_tools.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -197,6 +198,8 @@ class ShopDashboardPage extends StatelessWidget {
             Card(child: ListTile(leading: const Icon(Icons.payments_outlined), title: const Text('Expenses'), subtitle: const Text('Record shop spending'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesPage())))),
             Card(child: ListTile(leading: const Icon(Icons.stars_outlined), title: const Text('Customer loyalty'), subtitle: const Text('Manage customer points and rewards'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LoyaltyPage())))),
             Card(child: ListTile(leading: const Icon(Icons.backup_outlined), title: const Text('Shop backups'), subtitle: const Text('Create owner-only data snapshots'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShopBackupPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Daily closing & activity log'), subtitle: const Text('Daily cash-up report and staff activity'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminOperationsPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.restore), title: const Text('Restore shop backup'), subtitle: const Text('Owner-only restore from a saved snapshot'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupRestorePage())))),
             Card(child: ListTile(leading: const Icon(Icons.bluetooth), title: const Text('Bluetooth printing settings'), subtitle: const Text('Admin controls for receipt printing'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BluetoothPrintingSettingsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
