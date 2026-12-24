@@ -573,7 +573,7 @@ class _SaleDialogState extends State<SaleDialog> {
             'Payment: $method',
             'Status: paid',
             'Thank you for shopping with us!',
-          ].join('\\n');
+          ].join('\n');
           final sms = await supabase.functions.invoke('mnotify', body: {
             'action': 'send',
             'recipient': recipient,
