@@ -192,6 +192,9 @@ class ShopDashboardPage extends StatelessWidget {
             Card(child: ListTile(leading: const Icon(Icons.camera_alt_outlined, color: Color(0xFF176B57)), title: const Text('Camera-assisted cedi counter'), subtitle: const Text('Photograph cash, confirm denomination and count'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CediCameraAssistPage())))),
             Card(child: ListTile(leading: const Icon(Icons.sms_outlined, color: Color(0xFF176B57)), title: const Text('SMS & mNotify credits'), subtitle: const Text('Send customer SMS and check credit balance'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.people_outline, color: Color(0xFF176B57)), title: const Text('Staff'), subtitle: const Text('Manage staff access and roles'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.payments_outlined), title: const Text('Expenses'), subtitle: const Text('Record shop spending'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.stars_outlined), title: const Text('Customer loyalty'), subtitle: const Text('Manage customer points and rewards'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LoyaltyPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.backup_outlined), title: const Text('Shop backups'), subtitle: const Text('Create owner-only data snapshots'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShopBackupPage())))),
             Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
             const Text('Use Staff to link existing Supabase Auth accounts to the shop.', style: TextStyle(fontSize: 12, color: Colors.black54)),
@@ -1482,4 +1485,46 @@ class _ProductBarcodeScanPageState extends State<ProductBarcodeScanPage> {
       ],
     ),
   );
+}
+
+
+class ExpensesPage extends StatefulWidget {
+ const ExpensesPage({super.key});
+ @override State<ExpensesPage> createState()=>_ExpensesPageState();
+}
+class _ExpensesPageState extends State<ExpensesPage>{
+ late Future<List<Map<String,dynamic>>> future;
+ @override void initState(){super.initState();load();}
+ void load(){future=supabase.from('shop_expenses').select().order('expense_date',ascending:false);}
+ Future<void> add() async {
+  final d=TextEditingController(),a=TextEditingController(),cat=TextEditingController(text:'General'); final key=GlobalKey<FormState>();
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Record expense'),content:Form(key:key,child:Column(mainAxisSize:MainAxisSize.min,children:[TextFormField(controller:d,decoration:const InputDecoration(labelText:'Description'),validator:(v)=>v==null||v.trim().isEmpty?'Enter description':null),TextField(controller:cat,decoration:const InputDecoration(labelText:'Category')),TextFormField(controller:a,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (GH₵)'),validator:(v)=>(double.tryParse(v??'')??0)<=0?'Enter amount above zero':null)])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:(){if(key.currentState!.validate())Navigator.pop(ctx,true);},child:const Text('Save'))]));
+  if(ok==true){try{await supabase.from('shop_expenses').insert({'description':d.text.trim(),'category':cat.text.trim().isEmpty?'General':cat.text.trim(),'amount':double.parse(a.text),'created_by':supabase.auth.currentUser!.id});if(mounted)setState(load);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}} d.dispose();a.dispose();cat.dispose();
+ }
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Shop expenses'),actions:[IconButton(onPressed:()=>setState(load),icon:const Icon(Icons.refresh))]),floatingActionButton:FloatingActionButton.extended(onPressed:add,icon:const Icon(Icons.add),label:const Text('Add expense')),body:FutureBuilder<List<Map<String,dynamic>>>(future:future,builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError)return Center(child:Text(s.error.toString()));final rows=s.data??[];final total=rows.fold<double>(0,(v,x)=>v+((x['amount'] as num?)?.toDouble()??0));return ListView(children:[ListTile(title:const Text('Total expenses'),trailing:Text('GH₵ '+total.toStringAsFixed(2))),...rows.map((x)=>ListTile(title:Text(x['description'].toString()),subtitle:Text(x['category'].toString()+' • '+x['expense_date'].toString()),trailing:Text('GH₵ '+((x['amount'] as num?)?.toDouble()??0).toStringAsFixed(2))))]);}));
+}
+
+class LoyaltyPage extends StatefulWidget {
+ const LoyaltyPage({super.key});
+ @override State<LoyaltyPage> createState()=>_LoyaltyPageState();
+}
+class _LoyaltyPageState extends State<LoyaltyPage>{
+ late Future<List<Map<String,dynamic>>> future;
+ @override void initState(){super.initState();load();}
+ void load(){future=supabase.from('customer_loyalty').select().order('customer_name');}
+ Future<void> add() async{final n=TextEditingController(),p=TextEditingController();final key=GlobalKey<FormState>();final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Add loyalty customer'),content:Form(key:key,child:Column(mainAxisSize:MainAxisSize.min,children:[TextFormField(controller:n,decoration:const InputDecoration(labelText:'Name'),validator:(v)=>v==null||v.trim().isEmpty?'Enter name':null),TextFormField(controller:p,decoration:const InputDecoration(labelText:'Phone'),validator:(v)=>v==null||v.trim().isEmpty?'Enter phone':null)])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:(){if(key.currentState!.validate())Navigator.pop(ctx,true);},child:const Text('Save'))]));if(ok==true){try{await supabase.from('customer_loyalty').insert({'customer_name':n.text.trim(),'customer_phone':p.text.trim()});if(mounted)setState(load);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}n.dispose();p.dispose();}
+ Future<void> adjust(Map<String,dynamic> x) async{final c=TextEditingController();final key=GlobalKey<FormState>();final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:Text('Adjust points for '+x['customer_name'].toString()),content:Form(key:key,child:TextFormField(controller:c,keyboardType:const TextInputType.numberWithOptions(signed:true),decoration:const InputDecoration(labelText:'Points change (+ earn / - redeem)'),validator:(v){final n=int.tryParse(v??'');return n==null||n==0?'Enter non-zero points':null; })),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:(){if(key.currentState!.validate())Navigator.pop(ctx,true);},child:const Text('Save'))]));if(ok==true){try{final delta=int.parse(c.text);final balance=(x['points_balance'] as num).toInt()+delta;if(balance<0)throw Exception('Points cannot be negative');await supabase.from('customer_loyalty').update({'points_balance':balance,'updated_at':DateTime.now().toUtc().toIso8601String()}).eq('id',x['id']);await supabase.from('loyalty_transactions').insert({'customer_id':x['id'],'points_change':delta,'transaction_type':delta>0?'purchase':'redeem','created_by':supabase.auth.currentUser!.id});if(mounted)setState(load);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}c.dispose();}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Customer loyalty')),floatingActionButton:FloatingActionButton.extended(onPressed:add,icon:const Icon(Icons.person_add),label:const Text('Add customer')),body:FutureBuilder<List<Map<String,dynamic>>>(future:future,builder:(context,s){if(s.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());if(s.hasError)return Center(child:Text(s.error.toString()));final rows=s.data??[];return ListView(children:rows.map((x)=>ListTile(title:Text(x['customer_name'].toString()),subtitle:Text(x['customer_phone'].toString()+' • '+x['points_balance'].toString()+' points'),trailing:TextButton(onPressed:()=>adjust(x),child:const Text('Adjust')))).toList());}));
+}
+
+class ShopBackupPage extends StatefulWidget {
+ const ShopBackupPage({super.key});
+ @override State<ShopBackupPage> createState()=>_ShopBackupPageState();
+}
+class _ShopBackupPageState extends State<ShopBackupPage>{
+ bool busy=false;List<Map<String,dynamic>> rows=[];
+ @override void initState(){super.initState();load();}
+ Future<void> load() async{try{final r=await supabase.from('shop_backups').select('id,label,created_at').order('created_at',ascending:false);if(mounted)setState(()=>rows=List<Map<String,dynamic>>.from(r));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+ Future<void> create() async{setState(()=>busy=true);try{final names=['products','orders','sales','staff','shop_expenses','customer_loyalty','loyalty_transactions'];final data=<String,dynamic>{'created_at':DateTime.now().toUtc().toIso8601String(),'tables':<String,dynamic>{}};for(final name in names){data['tables'][name]=await supabase.from(name).select();}await supabase.from('shop_backups').insert({'label':'Shop backup '+DateTime.now().toIso8601String(),'backup_data':data,'created_by':supabase.auth.currentUser!.id});await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Backup snapshot saved in Supabase.')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Backup failed: '+e.toString())));}if(mounted)setState(()=>busy=false);}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Shop backups')),body:ListView(padding:const EdgeInsets.all(12),children:[const Text('Owner-only snapshots stored in Supabase. These are not an independent off-site export.'),const SizedBox(height:12),FilledButton.icon(onPressed:busy?null:create,icon:const Icon(Icons.backup),label:Text(busy?'Creating backup…':'Create backup now')),const SizedBox(height:16),const Text('Saved backups',style:TextStyle(fontWeight:FontWeight.bold)),...rows.map((x)=>ListTile(leading:const Icon(Icons.cloud_done),title:Text(x['label'].toString()),subtitle:Text(x['created_at'].toString()))) ]));
 }
