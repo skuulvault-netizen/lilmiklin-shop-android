@@ -336,6 +336,22 @@ class _SalesPageState extends State<SalesPage> {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bluetooth printing is disabled by the admin.')));
         return;
       }
+      final permission = await PrintBluetoothThermal.isPermissionBluetoothGranted;
+      if (!permission) throw Exception('Allow Nearby devices / Bluetooth permission for LilMiklin Shop in Android app settings.');
+      final bluetoothOn = await PrintBluetoothThermal.bluetoothEnabled;
+      if (!bluetoothOn) throw Exception('Turn on Bluetooth and try again.');
+      final paperWidth = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Choose receipt paper size'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(title: const Text('58mm thermal paper'), subtitle: const Text('Compact receipt layout'), onTap: () => Navigator.pop(ctx, 32)),
+            ListTile(title: const Text('80mm thermal paper'), subtitle: const Text('Wider receipt layout'), onTap: () => Navigator.pop(ctx, 48)),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel'))],
+        ),
+      );
+      if (paperWidth == null || !mounted) return;
       final devices = await PrintBluetoothThermal.pairedBluetooths;
       if (devices.isEmpty) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pair a Bluetooth thermal printer in Android Bluetooth settings first.')));
@@ -355,7 +371,25 @@ class _SalesPageState extends State<SalesPage> {
       if (selected == null) return;
       final connected = await PrintBluetoothThermal.connect(macPrinterAddress: selected.macAdress);
       if (!connected) throw Exception('Could not connect to the printer.');
-      final printed = await PrintBluetoothThermal.writeString(printText: PrintTextSize(size: 1, text: receipt + '\\n\\n'));
+      final wrapped = receipt.split('\n').map((line) {
+        final words = line.split(RegExp(r'\s+'));
+        final out = <String>[];
+        var current = '';
+        for (final word in words) {
+          if (word.isEmpty) continue;
+          if (current.isEmpty) {
+            current = word;
+          } else if ((current.length + word.length + 1) <= paperWidth) {
+            current += ' ' + word;
+          } else {
+            out.add(current);
+            current = word;
+          }
+        }
+        if (current.isNotEmpty) out.add(current);
+        return out.join('\n');
+      }).join('\n');
+      final printed = await PrintBluetoothThermal.writeString(printText: PrintTextSize(size: 1, text: wrapped + '\n\n'));
       await PrintBluetoothThermal.disconnect;
       if (!printed) throw Exception('The printer did not accept the receipt.');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Receipt sent to Bluetooth printer.')));
