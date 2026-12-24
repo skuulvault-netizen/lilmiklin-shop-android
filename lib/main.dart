@@ -1,4 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -184,6 +188,8 @@ class ShopDashboardPage extends StatelessWidget {
             Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF176B57)), title: const Text('Products & inventory'), subtitle: const Text('Manage products and stock'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductsPage())))),
             Card(child: ListTile(leading: const Icon(Icons.point_of_sale, color: Color(0xFF176B57)), title: const Text('Sales & cash counter'), subtitle: const Text('Record sales and count Ghana cedi cash'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesPage())))),
             Card(child: ListTile(leading: const Icon(Icons.qr_code_scanner, color: Color(0xFF176B57)), title: const Text('Scanner'), subtitle: const Text('Scan product barcodes and QR codes'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScannerPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.document_scanner_outlined, color: Color(0xFF176B57)), title: const Text('Receipt & invoice scanner'), subtitle: const Text('Capture a receipt and extract its text'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReceiptOcrPage())))),
+            Card(child: ListTile(leading: const Icon(Icons.camera_alt_outlined, color: Color(0xFF176B57)), title: const Text('Camera-assisted cedi counter'), subtitle: const Text('Photograph cash, confirm denomination and count'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CediCameraAssistPage())))),
             Card(child: ListTile(leading: const Icon(Icons.people_outline, color: Color(0xFF176B57)), title: const Text('Staff'), subtitle: const Text('Manage staff access and roles'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffPage())))),
             Card(child: ListTile(leading: const Icon(Icons.bar_chart, color: Color(0xFF176B57)), title: const Text('Reports'), subtitle: const Text('Sales, orders and stock summary'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsPage())))),
             const SizedBox(height: 16),
@@ -1297,4 +1303,72 @@ class _CashManagementPageState extends State<CashManagementPage>{
  }
  Widget metric(String label,double n)=>Card(child:ListTile(title:Text(label),trailing:Text('GH₵ '+n.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.bold))));
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Cash management'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Text(error!)):session==null?Center(child:Column(mainAxisSize:MainAxisSize.min,children:[const Text('No open cash session'),const SizedBox(height:12),FilledButton.icon(onPressed:openSession,icon:const Icon(Icons.lock_open),label:const Text('Open cash session'))])):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(12),children:[metric('Opening balance',opening),metric('Cash sales',cashSales),metric('Cash-in',cashIn),metric('Cash-out',cashOut),Card(color:Theme.of(context).colorScheme.primaryContainer,child:ListTile(title:const Text('Expected cash'),trailing:Text('GH₵ '+expected.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)))),Wrap(spacing:8,runSpacing:8,children:[FilledButton.tonalIcon(onPressed:()=>movement('cash_in'),icon:const Icon(Icons.add),label:const Text('Cash-in')),FilledButton.tonalIcon(onPressed:()=>movement('cash_out'),icon:const Icon(Icons.remove),label:const Text('Cash-out')),FilledButton.icon(onPressed:closeSession,icon:const Icon(Icons.lock),label:const Text('Close session'))]),const SizedBox(height:16),const Text('Cash movements',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),...movements.map((m)=>ListTile(title:Text(m['reason'].toString()),subtitle:Text(m['created_at'].toString()),trailing:Text((m['movement_type']=='cash_in'?'+':'-')+' GH₵ '+((m['amount'] as num?)?.toDouble()??0).toStringAsFixed(2))))])));
+}
+
+class ReceiptOcrPage extends StatefulWidget {
+ const ReceiptOcrPage({super.key});
+ @override State<ReceiptOcrPage> createState()=>_ReceiptOcrPageState();
+}
+class _ReceiptOcrPageState extends State<ReceiptOcrPage>{
+ final picker=ImagePicker(); final recognizer=TextRecognizer(script:TextRecognitionScript.latin);
+ String? imagePath; String result=''; bool busy=false; String? error;
+ Future<void> capture(ImageSource source) async{
+  setState((){busy=true;error=null;result='';});
+  try{
+   final file=await picker.pickImage(source:source,imageQuality:90);
+   if(file==null){setState(()=>busy=false);return;}
+   imagePath=file.path;
+   final text=await recognizer.processImage(InputImage.fromFilePath(file.path));
+   result=text.text;
+   if(result.trim().isEmpty)error='No readable text found. Try better lighting and keep the receipt flat.';
+  }catch(e){error=e.toString();}
+  if(mounted)setState(()=>busy=false);
+ }
+ @override void dispose(){recognizer.close();super.dispose();}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Receipt & invoice scanner')),body:ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('Take a clear photo of a receipt or invoice. The app extracts text for you to review; it does not automatically create a purchase or accounting entry.',style:TextStyle(color:Colors.black54)),
+  const SizedBox(height:12),
+  Wrap(spacing:8,children:[FilledButton.icon(onPressed:busy?null:()=>capture(ImageSource.camera),icon:const Icon(Icons.camera_alt),label:const Text('Take photo')),OutlinedButton.icon(onPressed:busy?null:()=>capture(ImageSource.gallery),icon:const Icon(Icons.photo_library),label:const Text('Choose photo'))]),
+  if(busy)const Padding(padding:EdgeInsets.all(24),child:Center(child:CircularProgressIndicator())),
+  if(imagePath!=null)Padding(padding:const EdgeInsets.symmetric(vertical:16),child:ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.file(File(imagePath!),height:220,fit:BoxFit.contain))),
+  if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
+  if(result.isNotEmpty)const Text('Extracted text — check names, dates and amounts carefully:',style:TextStyle(fontWeight:FontWeight.bold)),
+  if(result.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(12),child:SelectableText(result))),
+  if(result.isNotEmpty)Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:result)),icon:const Icon(Icons.copy),label:const Text('Copy text'))),
+ ]));
+}
+
+class CediCameraAssistPage extends StatefulWidget {
+ const CediCameraAssistPage({super.key});
+ @override State<CediCameraAssistPage> createState()=>_CediCameraAssistPageState();
+}
+class _CediCameraAssistPageState extends State<CediCameraAssistPage>{
+ final picker=ImagePicker(); final count=TextEditingController(text:'1');
+ String? imagePath; double denomination=200; double total=0;
+ static const values=<double>[200,100,50,20,10,5,2,1,0.5,0.2,0.1,0.05,0.01];
+ String label(double v)=>v>=1?'GH₵ '+v.toStringAsFixed(0):((v*100).toStringAsFixed(0)+' pesewas');
+ Future<void> takePhoto() async{
+  final file=await picker.pickImage(source:ImageSource.camera,imageQuality:90);
+  if(file!=null&&mounted)setState(()=>imagePath=file.path);
+ }
+ void addCount(){
+  final n=int.tryParse(count.text)??0;
+  if(n<1){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a count above zero')));return;}
+  setState(()=>total+=denomination*n);
+  count.text='1';
+ }
+ @override void dispose(){count.dispose();super.dispose();}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Camera-assisted cedi counter'),actions:[IconButton(onPressed:()=>setState(()=>total=0),icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('Photograph cash, then confirm what you see. The camera does not automatically identify banknotes; you choose the denomination to avoid incorrect totals.',style:TextStyle(color:Colors.black54)),
+  const SizedBox(height:12),
+  FilledButton.icon(onPressed:takePhoto,icon:const Icon(Icons.camera_alt),label:const Text('Photograph cash')),
+  if(imagePath!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.file(File(imagePath!),height:190,fit:BoxFit.contain))),
+  DropdownButtonFormField<double>(value:denomination,decoration:const InputDecoration(labelText:'Confirm denomination',border:OutlineInputBorder()),items:values.map((v)=>DropdownMenuItem(value:v,child:Text(label(v)))).toList(),onChanged:(v)=>setState(()=>denomination=v??200)),
+  const SizedBox(height:12),
+  TextField(controller:count,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'How many notes or coins?',border:OutlineInputBorder())),
+  const SizedBox(height:12),
+  FilledButton.icon(onPressed:addCount,icon:const Icon(Icons.add),label:const Text('Add confirmed count')),
+  const SizedBox(height:20),
+  Card(color:Theme.of(context).colorScheme.primaryContainer,child:ListTile(title:const Text('Running cash total'),trailing:Text('GH₵ '+total.toStringAsFixed(2),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:20)))),
+ ]));
 }
