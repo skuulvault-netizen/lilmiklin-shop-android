@@ -1032,7 +1032,8 @@ class _ReportsPageState extends State<ReportsPage> {
       supabase.from('sales').select('total,payment_status,created_at'),
       supabase.from('orders').select('total,payment_status,order_status,created_at'),
       supabase.from('products').select('name,stock_quantity,low_stock_threshold,is_active'),
-    ]).then((data) => {'sales': data[0], 'orders': data[1], 'products': data[2]});
+      supabase.from('shop_expenses').select('amount,expense_date'),
+    ]).then((data) => {'sales': data[0], 'orders': data[1], 'products': data[2], 'expenses': data[3]});
   }
   Future<void> refresh() async { setState(load); await reportFuture; }
   Widget metric(String title, String value, IconData icon) => Card(child: ListTile(leading: Icon(icon, color: const Color(0xFF176B57), size: 30), title: Text(title), trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))));
@@ -1047,6 +1048,8 @@ class _ReportsPageState extends State<ReportsPage> {
         final sales = List<Map<String, dynamic>>.from(snapshot.data!['sales'] as List);
         final orders = List<Map<String, dynamic>>.from(snapshot.data!['orders'] as List);
         final products = List<Map<String, dynamic>>.from(snapshot.data!['products'] as List);
+        final expenses = List<Map<String, dynamic>>.from(snapshot.data!['expenses'] as List);
+        final expenseTotal = expenses.fold<double>(0, (sum, x) => sum + ((x['amount'] as num?)?.toDouble() ?? 0));
         final paidSales = sales.where((s) => s['payment_status'] == 'paid').toList();
         final revenue = paidSales.fold<double>(0, (sum, s) => sum + ((s['total'] as num?)?.toDouble() ?? 0));
         final pendingOrders = orders.where((o) => o['order_status'] == 'pending').length;
@@ -1062,6 +1065,8 @@ class _ReportsPageState extends State<ReportsPage> {
           metric('All-time paid sales', 'GH₵ ' + revenue.toStringAsFixed(2), Icons.payments),
           metric('This month', 'GH₵ ' + monthRevenue.toStringAsFixed(2), Icons.calendar_month),
           metric('Recorded sales', sales.length.toString(), Icons.point_of_sale),
+          metric('Recorded expenses', 'GH₵ ' + expenseTotal.toStringAsFixed(2), Icons.money_off),
+          metric('Revenue after expenses', 'GH₵ ' + (revenue - expenseTotal).toStringAsFixed(2), Icons.account_balance),
           const SizedBox(height: 12),
           const Text('Orders overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           metric('Total orders', orders.length.toString(), Icons.receipt_long),
